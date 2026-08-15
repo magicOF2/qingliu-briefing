@@ -1,0 +1,249 @@
+from fastapi.testclient import TestClient
+import time
+
+from backend.app import main
+from backend.app.config import SettingsStore
+from backend.app.db import Database
+
+
+def _make_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("QINGLIU_DISABLE_SCHEDULER", "1")
+    monkeypatch.setenv("QINGLIU_DATA_DIR", str(tmp_path))
+    database = Database(tmp_path)
+    database.seed_defaults()
+    settings_store = SettingsStore(tmp_path)
+    monkeypatch.setattr(main, "get_db", lambda: database)
+    monkeypatch.setattr(main, "store", settings_store)
+    return main.create_app(), database
+
+
+def test_health_and_auth(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        health = client.get("/api/health").json()
+        assert health["status"] == "ok"
+        assert client.get("/api/topics").status_code == 200
+    database.close()
+
+
+def test_settings_update_display_mode(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        data = client.get("/api/settings").json()
+        assert data["digest"]["display_mode"] == "topic"
+        assert data["digest"]["max_stories_per_digest"] == 10
+
+        response = client.put(
+            "/api/settings",
+            json={
+                "digest": {
+                    "display_mode": "article",
+                    "max_articles_per_digest": 25,
+                    "deep_summary_count": 5,
+                }
+            },
+        )
+        assert response.status_code == 200
+        updated = response.json()
+        assert updated["digest"]["display_mode"] == "article"
+        assert updated["digest"]["max_articles_per_digest"] == 25
+        assert updated["digest"]["deep_summary_count"] == 5
+
+        # 旧字段仍兼容
+        response = client.put("/api/settings", json={"digest": {"display_mode": "topic"}})
+        assert response.json()["digest"]["display_mode"] == "topic"
+    database.close()
+
+
+def test_lan_mode_requires_token(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    main.store.settings.security.lan_mode = True
+    main.store.save()
+    with TestClient(app) as client:
+        assert client.get("/api/topics").status_code == 401
+        token = main.store.settings.security.access_token
+        assert client.get("/api/topics", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    database.close()
+
+
+def test_topic_sources_endpoints(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    topic = database.query_one("SELECT id FROM topics ORDER BY id LIMIT 1")
+    source_rows = database.query("SELECT id, weight FROM sources ORDER BY id LIMIT 2")
+    with TestClient(app) as client:
+        rows = client.get(f"/api/topics/{topic['id']}/sources").json()
+        assert rows
+        payload = [
+            {"source_id": row["id"], "weight": row["weight"], "enabled": True}
+            for row in source_rows
+        ]
+        response = client.put(f"/api/topics/{topic['id']}/sources", json={"sources": payload})
+        assert response.status_code == 200
+        assert len(response.json()) == 2
+    database.close()
+
+
+def test_article_feedback_endpoint(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    article_id = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        ("https://x.com/1", "hash1", "测试文章", "摘要", "正文", "", now, "selected"),
+    )
+    with TestClient(app) as client:
+        response = client.put(f"/api/articles/{article_id}/feedback", json={"feedback": "dislike"})
+        assert response.status_code == 200
+        assert response.json()["feedback"] == "dislike"
+        rows = database.query("SELECT * FROM article_feedback")
+        assert len(rows) == 1
+        response = client.put(f"/api/articles/{article_id}/feedback", json={"feedback": "none"})
+        assert response.status_code == 200
+        assert response.json()["feedback"] == ""
+        assert len(database.query("SELECT * FROM article_feedback")) == 0
+    database.close()
+
+
+def test_articles_dedupes_by_url_hash(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    for topic_id in (1, 2):
+        database.execute(
+            "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,topic_id,status,score) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("https://x.com/1", "same-hash", "重复标题", "摘要", "正文", "", now, topic_id, "selected", 0.8),
+        )
+    with TestClient(app) as client:
+        rows = client.get("/api/articles?status=selected").json()
+        assert len(rows) == 1
+        assert "feedback" in rows[0]
+    database.close()
+
+
+def test_digest_groups_endpoint_groups_by_topic(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    database.execute(
+        "INSERT INTO digests(date,topic_id,title,content_md,overview,deep_summaries,article_ids,created_at,status) VALUES (?,?,?,?,?,?,?,?,?)",
+        ("2026-08-13", 1, "AI 前沿 · 2026-08-13", "内容", "速览", "{}", "[1]", now, "published"),
+    )
+    database.execute(
+        "INSERT INTO digests(date,topic_id,title,content_md,overview,deep_summaries,article_ids,created_at,status) VALUES (?,?,?,?,?,?,?,?,?)",
+        ("2026-08-14", 1, "AI 前沿 · 2026-08-14", "内容2", "速览2", "{}", "[1,2]", now, "published"),
+    )
+    database.execute(
+        "INSERT INTO digests(date,topic_id,title,content_md,overview,deep_summaries,article_ids,created_at,status) VALUES (?,?,?,?,?,?,?,?,?)",
+        ("2026-08-14", 2, "科技公司 · 2026-08-14", "内容3", "速览3", "{}", "[3]", now, "published"),
+    )
+    with TestClient(app) as client:
+        groups = client.get("/api/digests/groups").json()
+    assert len(groups) == 2
+    ai_group = next(group for group in groups if group["topic_id"] == 1)
+    assert ai_group["version_count"] == 2
+    assert ai_group["latest"]["date"] == "2026-08-14"
+    assert ai_group["latest"]["article_count"] == 2
+    database.close()
+
+
+def test_digest_detail_returns_story_clusters(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    digest_id = database.execute(
+        "INSERT INTO digests(date,topic_id,title,content_md,overview,deep_summaries,story_clusters,article_ids,created_at,status) VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (
+            "2026-08-13",
+            1,
+            "AI 前沿 · 2026-08-13",
+            "内容",
+            "速览",
+            "{}",
+            '[{"story_id":0,"story_title":"Gemini 3.7 Flash 发布","summary":"综合总结","article_ids":[]}]',
+            "[]",
+            now,
+            "published",
+        ),
+    )
+    with TestClient(app) as client:
+        data = client.get(f"/api/digests/{digest_id}").json()
+    assert data["story_clusters"][0]["story_title"] == "Gemini 3.7 Flash 发布"
+    database.close()
+
+
+def test_read_later_filter(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    article_id = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        ("https://x.com/later", "hash-later", "稍后读文章", "摘要", "正文", "", now, "selected"),
+    )
+    with TestClient(app) as client:
+        client.put(f"/api/articles/{article_id}/read", json={"state": "later"})
+        later_rows = client.get("/api/articles?status=selected&read_state=later").json()
+        assert len(later_rows) == 1
+        assert later_rows[0]["id"] == article_id
+        assert client.get("/api/articles?status=selected&read_state=read").json() == []
+    database.close()
+
+
+def test_favorites_endpoints(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    article_id = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        ("https://x.com/fav", "hash-fav", "收藏文章", "摘要", "正文", "", now, "selected"),
+    )
+    topic_id = database.query_one("SELECT id FROM topics ORDER BY id LIMIT 1")["id"]
+    with TestClient(app) as client:
+        response = client.put("/api/favorites", json={"item_type": "article", "item_id": article_id, "favorite": True})
+        assert response.status_code == 200
+        client.put("/api/favorites", json={"item_type": "topic", "item_id": topic_id, "favorite": True})
+        data = client.get("/api/favorites").json()
+        assert any(item["id"] == article_id for item in data["articles"])
+        assert any(item["id"] == topic_id for item in data["topics"])
+        client.put("/api/favorites", json={"item_type": "article", "item_id": article_id, "favorite": False})
+        data = client.get("/api/favorites").json()
+        assert not any(item["id"] == article_id for item in data["articles"])
+    database.close()
+
+
+def test_background_job_progress(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        response = client.post("/api/digests/translate-stories", json={})
+        assert response.status_code == 200
+        job_id = response.json()["job_id"]
+        job = {"status": "pending"}
+        for _ in range(30):
+            job = client.get(f"/api/jobs/{job_id}").json()
+            if job["status"] in {"success", "failed"}:
+                break
+            time.sleep(0.1)
+        assert job["status"] == "success"
+        assert job["progress"] == 100
+    database.close()
+
+
+def test_article_search_and_filters(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-13 00:00:00"
+    first = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status,score) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        ("https://x.com/gemini", "hash-gemini", "Gemini 3.7 Flash 发布", "摘要", "正文", "", now, "selected", 0.8),
+    )
+    second = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status,score) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        ("https://x.com/deepseek", "hash-deepseek", "DeepSeek V4 Pro 上线", "摘要", "正文", "", now, "selected", 0.9),
+    )
+    with TestClient(app) as client:
+        assert len(client.get("/api/articles?q=Gemini").json()) == 1
+        client.put("/api/favorites", json={"item_type": "article", "item_id": first, "favorite": True})
+        favorite_rows = client.get("/api/articles?favorite=true").json()
+        assert [row["id"] for row in favorite_rows] == [first]
+        client.put("/api/favorites", json={"item_type": "article", "item_id": second, "favorite": True})
+        rows = client.get("/api/articles?favorite=true&sort=score").json()
+        assert rows[0]["id"] == second
+    database.close()

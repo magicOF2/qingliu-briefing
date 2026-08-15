@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { background: #f8fafc; }
+body { font-family: var(--app-font, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif); }
+
+html[data-theme="dark"] {
+  background: #0f172a;
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] body {
+  background: #0f172a;
+  color: #e2e8f0;
+}
+
+html[data-theme="dark"] .bg-white {
+  background-color: #1e293b !important;
+}
+
+html[data-theme="dark"] .bg-slate-50,
+html[data-theme="dark"] .bg-slate-100 {
+  background-color: #0f172a !important;
+}
+
+html[data-theme="dark"] .bg-brand-50 {
+  background-color: #134e4a !important;
+}
+
+html[data-theme="dark"] .bg-emerald-50 {
+  background-color: #064e3b !important;
+}
+
+html[data-theme="dark"] .bg-red-50 {
+  background-color: #7f1d1d !important;
+}
+
+html[data-theme="dark"] .bg-amber-50 {
+  background-color: #78350f !important;
+}
+
+html[data-theme="dark"] .bg-sky-50 {
+  background-color: #0c4a6e !important;
+}
+
+html[data-theme="dark"] .border-slate-100 {
+  border-color: #1e293b !important;
+}
+
+html[data-theme="dark"] .border-slate-200 {
+  border-color: #334155 !important;
+}
+
+html[data-theme="dark"] .border-slate-300 {
+  border-color: #475569 !important;
+}
+
+html[data-theme="dark"] .border-brand-500 {
+  border-color: #14b8a6 !important;
+}
+
+html[data-theme="dark"] .text-slate-900,
+html[data-theme="dark"] .text-slate-800 {
+  color: #f1f5f9 !important;
+}
+
+html[data-theme="dark"] .text-slate-700 {
+  color: #cbd5e1 !important;
+}
+
+html[data-theme="dark"] .text-slate-600,
+html[data-theme="dark"] .text-slate-500,
+html[data-theme="dark"] .text-slate-400 {
+  color: #94a3b8 !important;
+}
+
+html[data-theme="dark"] .text-brand-700,
+html[data-theme="dark"] .text-brand-600 {
+  color: #5eead4 !important;
+}
+
+html[data-theme="dark"] .text-emerald-700 {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="dark"] .text-red-700,
+html[data-theme="dark"] .text-red-600,
+html[data-theme="dark"] .text-red-500 {
+  color: #fca5a5 !important;
+}
+
+html[data-theme="dark"] .text-amber-700 {
+  color: #fcd34d !important;
+}
+
+html[data-theme="dark"] .text-sky-700 {
+  color: #7dd3fc !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background-color: #0f172a;
+  color: #e2e8f0;
+}

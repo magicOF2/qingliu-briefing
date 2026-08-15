@@ -1,0 +1,23 @@
+services:
+  qingliu:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: qingliu
+    ports:
+      - "${QINGLIU_PORT:-8765}:8765"
+    volumes:
+      - ../data:/app/data
+    environment:
+      QINGLIU_HOST: "0.0.0.0"
+      QINGLIU_PORT: "8765"
+      QINGLIU_ACCESS_TOKEN: "${QINGLIU_ACCESS_TOKEN:-}"
+    restart: unless-stopped
+
+  rsshub:
+    image: diygod/rsshub:latest
+    profiles: ["rsshub"]
+    container_name: qingliu-rsshub
+    ports:
+      - "1200:1200"
+    restart: unless-stopped
