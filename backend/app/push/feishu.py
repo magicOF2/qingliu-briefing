@@ -34,8 +34,8 @@ class FeishuChannel(PushChannel):
         TOKEN_CACHE[key] = (token, time.time() + max(expires, 60))
         return token
 
-    def _lookup_user_id(self, token: str, settings: PushSettings) -> str:
-        """通过手机号或邮箱查询飞书 user_id（batch_get_id 接口）。"""
+    def _lookup_open_id(self, token: str, settings: PushSettings) -> str:
+        """通过手机号或邮箱查询飞书 open_id（batch_get_id 接口返回 ou_ 开头的 open_id）。"""
         if settings.feishu_recipient_type == "email":
             payload = {"emails": [settings.feishu_recipient]}
         else:
@@ -52,7 +52,7 @@ class FeishuChannel(PushChannel):
         resp.raise_for_status()
         data = resp.json()
         if data.get("code") != 0:
-            raise RuntimeError(f"查询飞书 user_id 失败: {data.get('msg') or data}")
+            raise RuntimeError(f"查询飞书 open_id 失败: {data.get('msg') or data}")
         items = data.get("data", {}).get("user_list", [])
         if not items or not items[0].get("user_id"):
             raise RuntimeError("未找到匹配的飞书用户，请检查手机号/邮箱")
@@ -62,12 +62,12 @@ class FeishuChannel(PushChannel):
         if not settings.feishu_app_id or not settings.feishu_app_secret or not settings.feishu_recipient:
             raise ValueError("飞书推送配置不完整")
         token = self._token(settings)
-        user_id = self._lookup_user_id(token, settings)
+        open_id = self._lookup_open_id(token, settings)
         text = f"{message.title}\n\n{message.body}"
         if message.link:
             text += f"\n\n{message.link}"
         payload = {
-            "receive_id": user_id,
+            "receive_id": open_id,
             "msg_type": "text",
             "content": json_dumps_compact({"text": text}),
         }
@@ -75,7 +75,7 @@ class FeishuChannel(PushChannel):
         for _attempt in range(3):
             try:
                 resp = httpx.post(
-                    "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=user_id",
+                    "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id",
                     headers={"Authorization": f"Bearer {token}"},
                     json=payload,
                     timeout=15,
