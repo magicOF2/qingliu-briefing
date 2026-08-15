@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import calendar
-import hashlib
 import logging
 import threading
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
@@ -78,17 +76,17 @@ def parse_feed_date(entry: Any) -> str:
         value = getattr(entry, attr, None)
         if value:
             try:
-                return datetime(*value[:6], tzinfo=timezone.utc).isoformat()
+                return datetime(*value[:6], tzinfo=UTC).isoformat()
             except Exception:
                 pass
     for attr in ("published", "updated"):
         value = getattr(entry, attr, None)
         if value:
             try:
-                return parsedate_to_datetime(value).astimezone(timezone.utc).isoformat()
+                return parsedate_to_datetime(value).astimezone(UTC).isoformat()
             except Exception:
                 pass
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class DomainRateLimiter:

@@ -1,5 +1,4 @@
 import httpx
-
 from backend.app.config import SettingsStore
 from backend.app.pipeline.collector import Collector, record_source_failure, record_source_success
 

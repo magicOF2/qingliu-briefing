@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import math
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from ..db import Database
@@ -41,10 +40,10 @@ def age_decay(published_at: str | None) -> float:
     try:
         dt = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
     except Exception:
         return 0.6
-    age_hours = max(0.0, (datetime.now(timezone.utc) - dt).total_seconds() / 3600)
+    age_hours = max(0.0, (datetime.now(UTC) - dt).total_seconds() / 3600)
     return 1.0 / (1.0 + age_hours / 24.0)
 
 

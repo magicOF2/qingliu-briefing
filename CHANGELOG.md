@@ -6,11 +6,11 @@
 
 ### Added
 - 展示模式二选一：**话题模式**（每主题默认 10 个话题，每个话题由 AI 生成中文标题 + 100-200 字详细中文概括）与**文章模式**（传统列表，每主题 20 篇，其中 3 篇 AI 重点解读），设置页可视化切换。
-- 站内阅读器与全文抓取（trafilatura）。
-- SMTP 邮件推送通道（`PushChannel` 扩展）。
-- 管线运行看板：`pipeline_runs` 记录 + 状态页。
-- 前端单元测试（Vitest）与 ESLint 代码检查。
-- Linux/Docker 下敏感配置加密（Fernet + `QINGLIU_SECRET_KEY`）。
+- 站内阅读器与全文抓取（trafilatura），文章标题直达站内阅读，自动标记已读。
+- SMTP 邮件推送通道（`PushChannel` 扩展），设置页可视化配置与测试。
+- 管线运行看板：`pipeline_runs` 记录 + `/api/stats` + 前端状态页（运行历史、LLM 用量、源健康）。
+- 前端单元测试（Vitest）与 ESLint 代码检查，CI 已接入。
+- Linux/Docker 下敏感配置加密（Fernet + `QINGLIU_SECRET_KEY` 环境变量）。
 
 ### Fixed
 - 修复采集过程中源被自动停用导致当轮候选为 0 的竞态（prefilter 不再依赖 `sources.enabled`）。
@@ -19,7 +19,8 @@
 
 ### Changed
 - 版本号升至 0.3.0；新增 MIT LICENSE 与中英双语 README。
-- 依赖锁定：新增 `requirements.lock` 与前端 `package-lock.json`。
+- 依赖锁定：新增 `requirements.lock`、`requirements-dev.txt` 拆分与前端 `package-lock.json`。
+- 开源化：CONTRIBUTING、CODE_OF_CONDUCT、pre-commit、ruff 全绿、CI 增加 Docker Hub 多架构推送与 GitHub Release 自动发布。
 
 ## [0.2.0] - 2026-08
 

@@ -12,6 +12,8 @@ services:
       QINGLIU_HOST: "0.0.0.0"
       QINGLIU_PORT: "8765"
       QINGLIU_ACCESS_TOKEN: "${QINGLIU_ACCESS_TOKEN:-}"
+      # 用于加密 API Key / 飞书 Secret / SMTP 密码；务必设置并妥善备份！
+      QINGLIU_SECRET_KEY: "${QINGLIU_SECRET_KEY:-}"
     restart: unless-stopped
 
   rsshub:

@@ -271,11 +271,12 @@ watch(() => route.params.id, async (id) => {
               <div v-if="expandedStories[story.story_id]" class="mt-3 space-y-2 border-t border-slate-100 pt-3">
                 <div v-for="article in storyArticles(story)" :key="article.id" class="flex items-start justify-between gap-3 text-sm">
                   <div class="min-w-0">
-                    <a :href="article.url" target="_blank" rel="noreferrer" class="font-medium text-slate-800 hover:text-brand-600">
+                    <router-link :to="`/read/${article.id}`" class="font-medium text-slate-800 hover:text-brand-600">
                       {{ article.title }}
-                    </a>
+                    </router-link>
                     <div class="mt-0.5 text-xs text-slate-500">
                       {{ article.source_name }} · <span class="rounded px-1 py-0.5 font-medium" :class="scoreStyle(article.score)">{{ article.score.toFixed(2) }}</span>
+                      <a :href="article.url" target="_blank" rel="noreferrer" class="ml-2 text-brand-600 hover:underline">{{ t('view_original') }}</a>
                     </div>
                   </div>
                   <div class="flex shrink-0 items-center gap-1">
@@ -302,12 +303,14 @@ watch(() => route.params.id, async (id) => {
         <article v-else class="mt-4 space-y-4">
           <div v-for="article in activeDigest.articles" :key="article.id" class="border-b border-slate-100 pb-4 last:border-0">
             <div class="flex items-start justify-between gap-3">
-              <a :href="article.url" target="_blank" rel="noreferrer" class="font-medium text-slate-900 hover:text-brand-600">
+              <router-link :to="`/read/${article.id}`" class="font-medium text-slate-900 hover:text-brand-600">
                 {{ article.title }}
-              </a>
+              </router-link>
               <span class="rounded px-2 py-1 text-xs font-medium" :class="scoreStyle(article.score)">{{ article.score.toFixed(2) }}</span>
             </div>
-            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }}</div>
+            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
+              <a :href="article.url" target="_blank" rel="noreferrer" class="text-brand-600 hover:underline">{{ t('view_original') }}</a>
+            </div>
             <div class="mt-1 flex items-center gap-2 text-xs">
               <span v-if="article.confidence" class="rounded px-1.5 py-0.5 font-medium" :class="confidenceStyle(article.confidence)">
                 {{ confidenceLabel(article) }}
@@ -359,8 +362,10 @@ watch(() => route.params.id, async (id) => {
       <div class="space-y-3">
         <div v-for="article in articles" :key="article.id" class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-0">
           <div class="min-w-0">
-            <a :href="article.url" target="_blank" rel="noreferrer" class="font-medium hover:text-brand-600">{{ article.title }}</a>
-            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }}</div>
+            <router-link :to="`/read/${article.id}`" class="font-medium hover:text-brand-600">{{ article.title }}</router-link>
+            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
+              <a :href="article.url" target="_blank" rel="noreferrer" class="text-brand-600 hover:underline">{{ t('view_original') }}</a>
+            </div>
             <p v-if="article.reason" class="mt-1 text-xs text-slate-600">{{ article.reason }}</p>
             <div class="mt-1 flex items-center gap-2 text-xs">
               <span v-if="article.confidence" class="rounded px-1.5 py-0.5 font-medium" :class="confidenceStyle(article.confidence)">
@@ -407,8 +412,10 @@ watch(() => route.params.id, async (id) => {
       <div class="space-y-3">
         <div v-for="article in laterArticles" :key="article.id" class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-0">
           <div class="min-w-0">
-            <a :href="article.url" target="_blank" rel="noreferrer" class="font-medium hover:text-brand-600">{{ article.title }}</a>
-            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }}</div>
+            <router-link :to="`/read/${article.id}`" class="font-medium hover:text-brand-600">{{ article.title }}</router-link>
+            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
+              <a :href="article.url" target="_blank" rel="noreferrer" class="text-brand-600 hover:underline">{{ t('view_original') }}</a>
+            </div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
             <button

@@ -3,8 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from .dedup import normalize_title, title_similarity
-
+from .dedup import title_similarity
 
 GENERIC_TOKENS = {
     "ai",

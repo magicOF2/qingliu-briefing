@@ -21,8 +21,8 @@ def validate_public_url(url: str) -> None:
             parsed.port or (443 if parsed.scheme == "https" else 80),
             type=socket.SOCK_STREAM,
         )
-    except OSError:
-        raise ValueError("无法解析 URL 主机")
+    except OSError as exc:
+        raise ValueError("无法解析 URL 主机") from exc
     for info in infos:
         try:
             ip = ipaddress.ip_address(info[4][0])

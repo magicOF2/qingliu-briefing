@@ -281,9 +281,41 @@ onMounted(load)
           <input v-model="settings.push.enabled" type="checkbox" class="h-4 w-4" />{{ t('enable_push') }}
         </label>
       </div>
+      <div class="mt-3 border-t border-slate-100 pt-3 space-y-3">
+        <div class="flex items-center gap-2">
+          <h3 class="text-sm font-medium text-slate-700">{{ t('email_push') }}</h3>
+          <label class="flex items-center gap-2 text-xs text-slate-500">
+            <input v-model="settings.push.email_enabled" type="checkbox" class="h-4 w-4" />{{ t('enabled') }}
+          </label>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="text-sm text-slate-600">{{ t('smtp_host') }}
+            <input v-model="settings.push.smtp_host" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <label class="text-sm text-slate-600">{{ t('smtp_port') }}
+            <input v-model.number="settings.push.smtp_port" type="number" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <label class="text-sm text-slate-600">{{ t('smtp_user') }}
+            <input v-model="settings.push.smtp_user" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <label class="text-sm text-slate-600">{{ t('smtp_password') }}
+            <input v-model="settings.push.smtp_password" type="password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <label class="text-sm text-slate-600">{{ t('email_from') }}
+            <input v-model="settings.push.email_from" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <label class="text-sm text-slate-600">{{ t('email_to') }}
+            <input v-model="settings.push.email_to" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          </label>
+          <label class="flex items-center gap-2 text-sm text-slate-600">
+            <input v-model="settings.push.email_use_tls" type="checkbox" class="h-4 w-4" />{{ t('email_use_tls') }}
+          </label>
+        </div>
+      </div>
       <div class="flex gap-2">
         <button class="rounded-lg border border-brand-500 px-3 py-1.5 text-sm text-brand-600" @click="testPush('ntfy')">{{ t('test_ntfy') }}</button>
         <button class="rounded-lg border border-brand-500 px-3 py-1.5 text-sm text-brand-600" @click="testPush('feishu')">{{ t('test_feishu') }}</button>
+        <button class="rounded-lg border border-brand-500 px-3 py-1.5 text-sm text-brand-600" @click="testPush('email')">{{ t('test_email') }}</button>
       </div>
     </section>
 

@@ -1,4 +1,4 @@
-from backend.app.pipeline.dedup import canonicalize_url, content_fingerprint, normalize_title, title_similarity, url_hash
+from backend.app.pipeline.dedup import canonicalize_url, content_fingerprint, title_similarity, url_hash
 
 
 def test_canonicalize_url_removes_tracking():

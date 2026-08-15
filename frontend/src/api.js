@@ -36,7 +36,9 @@ async function request(path, options = {}) {
     try {
       const data = await resp.json()
       message = data.detail || message
-    } catch {}
+    } catch {
+      // 响应体不是 JSON 时使用默认错误消息
+    }
     throw new Error(message)
   }
   return resp.json()
@@ -44,6 +46,7 @@ async function request(path, options = {}) {
 
 export const api = {
   health: () => request('/health'),
+  stats: () => request('/stats'),
   topics: () => request('/topics'),
   createTopic: (data) => request('/topics', { method: 'POST', body: JSON.stringify(data) }),
   updateTopic: (id, data) => request(`/topics/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -77,6 +80,7 @@ export const api = {
     })
     return request(`/articles?${q.toString()}`)
   },
+  articleContent: (id) => request(`/articles/${id}/content`),
   markRead: (id, state) => request(`/articles/${id}/read`, { method: 'PUT', body: JSON.stringify({ state }) }),
   feedback: (id, feedback) => request(`/articles/${id}/feedback`, { method: 'PUT', body: JSON.stringify({ feedback }) }),
   favorites: () => request('/favorites'),

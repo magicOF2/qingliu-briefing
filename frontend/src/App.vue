@@ -71,6 +71,7 @@ if (window.matchMedia) {
           <RouterLink to="/topics" class="hover:text-brand-600">{{ t('nav_topics') }}</RouterLink>
           <RouterLink to="/sources" class="hover:text-brand-600">{{ t('nav_sources') }}</RouterLink>
           <RouterLink to="/favorites" class="hover:text-brand-600">{{ t('nav_favorites') }}</RouterLink>
+          <RouterLink to="/stats" class="hover:text-brand-600">{{ t('nav_stats') }}</RouterLink>
           <RouterLink to="/settings" class="hover:text-brand-600">{{ t('nav_settings') }}</RouterLink>
         </nav>
       </div>

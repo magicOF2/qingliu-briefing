@@ -91,6 +91,7 @@ cd ..
 | LLM | DeepSeek `deepseek-chat` | 任意 OpenAI 兼容接口 |
 | 展示模式 | 话题模式 | 每主题 10 个话题 / 文章模式 20 篇 + 3 篇重点解读 |
 | 数据目录 | `./data` | SQLite + 配置 + 日志 |
+| 密钥加密 | Windows DPAPI / Fernet | Linux/Docker 请设置 `QINGLIU_SECRET_KEY` |
 
 ## 🧪 测试
 

@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
-
 import sqlite3
 import threading
 import time
-from typing import Any, Iterable
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
 
 from .config import get_data_dir
 
@@ -143,6 +143,23 @@ CREATE TABLE IF NOT EXISTS background_jobs (
     finished_at TEXT
 );
 
+CREATE TABLE IF NOT EXISTS pipeline_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL,
+    duration_seconds REAL NOT NULL DEFAULT 0,
+    collected INTEGER NOT NULL DEFAULT 0,
+    candidates INTEGER NOT NULL DEFAULT 0,
+    scored_candidates INTEGER NOT NULL DEFAULT 0,
+    selected INTEGER NOT NULL DEFAULT 0,
+    digests INTEGER NOT NULL DEFAULT 0,
+    push_ok INTEGER NOT NULL DEFAULT 0,
+    push_failed INTEGER NOT NULL DEFAULT 0,
+    push_errors TEXT NOT NULL DEFAULT '[]',
+    llm_calls INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'success',
+    error TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version TEXT PRIMARY KEY,
     applied_at TEXT NOT NULL
@@ -172,6 +189,7 @@ class Database:
         self._ensure_column("articles", "source_count", "INTEGER NOT NULL DEFAULT 1")
         self._ensure_column("articles", "source_names", "TEXT NOT NULL DEFAULT '[]'")
         self._ensure_column("articles", "confidence", "TEXT NOT NULL DEFAULT 'single-source'")
+        self._ensure_column("articles", "full_text", "TEXT NOT NULL DEFAULT ''")
         self._ensure_column("sources", "etag", "TEXT NOT NULL DEFAULT ''")
         self._ensure_column("sources", "last_modified", "TEXT NOT NULL DEFAULT ''")
         self._ensure_column("sources", "last_fetch_at", "TEXT NOT NULL DEFAULT ''")

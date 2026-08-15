@@ -1,9 +1,10 @@
-from backend.app.config import AppSettings, SettingsStore
+import json
+
+from backend.app.config import SettingsStore
 from backend.app.db import Database
 from backend.app.pipeline.models import RawArticle
 from backend.app.runner import run_pipeline
 from tests.conftest import sample_raw, seed_test_source
-import json
 
 
 def test_pipeline_end_to_end_with_fallback(tmp_path):

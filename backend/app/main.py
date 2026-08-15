@@ -1,28 +1,28 @@
 from __future__ import annotations
 
+import logging
+import os
 import socket
 import sys
+import threading
 import time
 import webbrowser
-import os
-import logging
-import threading
-from logging.handlers import RotatingFileHandler
 from contextlib import asynccontextmanager
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import HTTPBearer
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from .config import AppSettings, get_data_dir, get_project_root, store
 from .db import Database, get_db
+from .pipeline.source_suggest import suggest_sources_for_topic
 from .runner import run_pipeline
 from .scheduler import reload_scheduler, start_scheduler
-from .pipeline.source_suggest import suggest_sources_for_topic
 from .topics import (
     create_topic,
     delete_topic,
@@ -61,9 +61,9 @@ def configure_logging() -> logging.Logger:
 def ensure_stdio() -> None:
     """Keep Uvicorn logging happy in windowed PyInstaller builds where stdio can be None."""
     if sys.stdout is None:
-        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - devnull replacement required
     if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w", encoding="utf-8")
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115 - devnull replacement required
 
 
 def create_app() -> FastAPI:
@@ -125,6 +125,50 @@ def create_app() -> FastAPI:
             "counts": counts,
         }
 
+    @app.get("/api/stats")
+    def stats(db: Database = Depends(get_db)):
+        """管线运行历史 + 源健康聚合，供状态看板展示。"""
+        runs = db.query(
+            "SELECT * FROM pipeline_runs ORDER BY id DESC LIMIT 30"
+        )
+        for run in runs:
+            run["push_errors"] = parse_json_value(run.get("push_errors"), [])
+        source_health = db.query(
+            "SELECT s.id, s.name, s.enabled, COALESCE(st.consecutive_failures,0) AS consecutive_failures, "
+            "COALESCE(st.total_success,0) AS total_success, COALESCE(st.total_failures,0) AS total_failures, "
+            "COALESCE(st.last_success_at,'') AS last_success_at, COALESCE(st.last_error_at,'') AS last_error_at, "
+            "COALESCE(st.last_error,'') AS last_error "
+            "FROM sources s LEFT JOIN source_stats st ON st.source_id=s.id ORDER BY s.id"
+        )
+        totals = db.query_one(
+            "SELECT COUNT(*) AS runs, SUM(collected) AS collected, SUM(selected) AS selected, "
+            "SUM(digests) AS digests, AVG(duration_seconds) AS avg_duration "
+            "FROM pipeline_runs WHERE status='success'"
+        ) or {}
+        llm_usage = store.settings.llm.daily_call_limit
+        try:
+            from .pipeline.scorer import LLMUsageTracker
+
+            usage = LLMUsageTracker().snapshot()
+            llm_count = int(usage.get("count") or 0)
+        except Exception:
+            llm_count = 0
+        return {
+            "runs": runs,
+            "source_health": source_health,
+            "totals": {
+                "runs": int(totals.get("runs") or 0),
+                "collected": int(totals.get("collected") or 0),
+                "selected": int(totals.get("selected") or 0),
+                "digests": int(totals.get("digests") or 0),
+                "avg_duration": round(float(totals.get("avg_duration") or 0), 1),
+            },
+            "llm": {
+                "daily_call_limit": llm_usage,
+                "count": llm_count,
+            },
+        }
+
     @app.get("/api/topics")
     def topics(db: Database = Depends(get_db)):
         return list_topics(db)
@@ -134,7 +178,7 @@ def create_app() -> FastAPI:
         try:
             return create_topic(db, payload)
         except ValueError as exc:
-            raise HTTPException(400, str(exc))
+            raise HTTPException(400, str(exc)) from exc
 
     @app.put("/api/topics/{topic_id}")
     def topics_update(topic_id: int, payload: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
@@ -248,7 +292,7 @@ def create_app() -> FastAPI:
         try:
             created = import_opml(db, str(payload.get("opml") or ""))
         except Exception as exc:
-            raise HTTPException(400, f"OPML 解析失败: {exc}")
+            raise HTTPException(400, f"OPML 解析失败: {exc}") from exc
         return {"created": created}
 
     @app.get("/api/settings")
@@ -258,6 +302,8 @@ def create_app() -> FastAPI:
             data["llm"]["api_key"] = mask_secret(data["llm"]["api_key"])
         if data["push"]["feishu_app_secret"]:
             data["push"]["feishu_app_secret"] = mask_secret(data["push"]["feishu_app_secret"])
+        if data["push"]["smtp_password"]:
+            data["push"]["smtp_password"] = mask_secret(data["push"]["smtp_password"])
         return data
 
     @app.put("/api/settings")
@@ -268,6 +314,8 @@ def create_app() -> FastAPI:
             merged["llm"]["api_key"] = current["llm"]["api_key"]
         if is_masked(merged.get("push", {}).get("feishu_app_secret")):
             merged["push"]["feishu_app_secret"] = current["push"]["feishu_app_secret"]
+        if is_masked(merged.get("push", {}).get("smtp_password")):
+            merged["push"]["smtp_password"] = current["push"]["smtp_password"]
         settings = AppSettings.model_validate(merged)
         store.save(settings)
         reload_scheduler(_scheduler, db)
@@ -389,6 +437,8 @@ def create_app() -> FastAPI:
             )
         for article in articles:
             article["source_names"] = parse_json_str_list(article.get("source_names"))
+            # 全文不在列表接口返回，阅读时按需加载
+            article.pop("full_text", None)
         return {**row, "articles": articles}
 
     @app.get("/api/digests/{digest_id}/export")
@@ -453,6 +503,7 @@ def create_app() -> FastAPI:
         for article in articles:
             article["source_names"] = parse_json_str_list(article.get("source_names"))
             article["favorite"] = 1
+            article.pop("full_text", None)
         return {"topics": topics, "articles": articles}
 
     @app.put("/api/favorites")
@@ -460,8 +511,8 @@ def create_app() -> FastAPI:
         item_type = str(payload.get("item_type") or "")
         try:
             item_id = int(payload.get("item_id") or 0)
-        except (TypeError, ValueError):
-            raise HTTPException(400, "item_id 必须是数字")
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(400, "item_id 必须是数字") from exc
         favorite = bool(payload.get("favorite", True))
         if item_type not in {"article", "topic"}:
             raise HTTPException(400, "item_type 必须是 article 或 topic")
@@ -532,16 +583,35 @@ def create_app() -> FastAPI:
         )
         for article in rows:
             article["source_names"] = parse_json_str_list(article.get("source_names"))
+            article.pop("full_text", None)
         if topic is None:
             unique: dict[str, dict[str, Any]] = {}
             for article in rows:
                 key = article.get("url_hash") or article.get("url")
-                if key not in unique:
-                    unique[key] = article
-                elif (article.get("score") or 0) > (unique[key].get("score") or 0):
+                if key not in unique or (article.get("score") or 0) > (unique[key].get("score") or 0):
                     unique[key] = article
             rows = list(unique.values())[:limit]
         return rows
+
+    @app.get("/api/articles/{article_id}/content")
+    def article_content(article_id: int, db: Database = Depends(get_db)):
+        """懒加载文章全文：优先返回缓存，未抓取则现场抓取并缓存。"""
+        from .pipeline.fulltext import ensure_full_text
+
+        try:
+            article = ensure_full_text(db, article_id)
+        except LookupError as exc:
+            raise HTTPException(404, "文章不存在") from exc
+        return {
+            "id": int(article["id"]),
+            "title": article.get("title") or "",
+            "url": article.get("url") or "",
+            "source_name": article.get("source_name") or "",
+            "published_at": article.get("published_at") or "",
+            "takeaway": article.get("takeaway") or "",
+            "full_text": article.get("full_text") or "",
+            "summary": article.get("summary") or "",
+        }
 
     @app.put("/api/articles/{article_id}/read")
     def mark_read(article_id: int, payload: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
@@ -592,7 +662,7 @@ def create_app() -> FastAPI:
             link=payload.get("link") or "",
         )
         results = []
-        channels = ["ntfy", "feishu"] if channel_name == "all" else [channel_name]
+        channels = ["ntfy", "feishu", "email"] if channel_name == "all" else [channel_name]
         for name in channels:
             channel = get_channel(name)
             if not channel:
@@ -723,7 +793,6 @@ def run() -> None:
 
     ensure_stdio()
     configure_logging()
-    db = get_db()
     settings = store.settings
     host = "0.0.0.0" if settings.security.lan_mode else settings.host
     port = find_free_port(host, settings.port)

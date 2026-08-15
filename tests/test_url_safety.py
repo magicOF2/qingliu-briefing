@@ -1,5 +1,4 @@
 import pytest
-
 from backend.app.pipeline.url_safety import validate_public_url
 
 

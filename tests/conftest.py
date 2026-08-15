@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import pytest
-
-from backend.app.config import AppSettings, SettingsStore
+from backend.app.config import SettingsStore
 from backend.app.db import Database
 from backend.app.pipeline.models import RawArticle
 

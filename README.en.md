@@ -90,6 +90,7 @@ All settings live in `data/settings.json` (editable from the web UI).
 | LLM | DeepSeek `deepseek-chat` | any OpenAI-compatible endpoint |
 | Display mode | Story mode | 10 stories per topic / or 20 articles + 3 key points |
 | Data dir | `./data` | SQLite + config + logs |
+| Secret encryption | Windows DPAPI / Fernet | set `QINGLIU_SECRET_KEY` on Linux/Docker |
 
 ## 🧪 Tests
 

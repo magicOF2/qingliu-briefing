@@ -70,7 +70,7 @@ class FeishuChannel(PushChannel):
             "content": json_dumps_compact({"text": text}),
         }
         last_error = ""
-        for attempt in range(3):
+        for _attempt in range(3):
             try:
                 resp = httpx.post(
                     "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id",

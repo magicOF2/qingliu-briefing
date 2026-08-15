@@ -1,9 +1,9 @@
-from fastapi.testclient import TestClient
 import time
 
 from backend.app import main
 from backend.app.config import SettingsStore
 from backend.app.db import Database
+from fastapi.testclient import TestClient
 
 
 def _make_app(tmp_path, monkeypatch):
@@ -117,6 +117,38 @@ def test_articles_dedupes_by_url_hash(tmp_path, monkeypatch):
         rows = client.get("/api/articles?status=selected").json()
         assert len(rows) == 1
         assert "feedback" in rows[0]
+    database.close()
+
+
+def test_stats_endpoint(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    database.execute(
+        "INSERT INTO pipeline_runs(started_at,duration_seconds,collected,candidates,selected,digests,push_ok,push_failed,push_errors,llm_calls,status,error) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("2026-08-15 09:00:00", 120.5, 400, 30, 20, 4, 2, 1, '[{"channel":"ntfy","error":"boom"}]', 60, "success", ""),
+    )
+    with TestClient(app) as client:
+        data = client.get("/api/stats").json()
+    assert data["totals"]["runs"] == 1
+    assert data["totals"]["collected"] == 400
+    assert data["totals"]["selected"] == 20
+    assert data["runs"][0]["push_failed"] == 1
+    assert data["runs"][0]["push_errors"][0]["channel"] == "ntfy"
+    assert "source_health" in data
+    database.close()
+
+
+def test_article_content_endpoint(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-15 00:00:00"
+    article_id = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status,full_text) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        ("https://example.com/x", "hx", "测试", "摘要", "正文", "", now, "selected", "已有正文内容"),
+    )
+    with TestClient(app) as client:
+        data = client.get(f"/api/articles/{article_id}/content").json()
+    assert data["full_text"] == "已有正文内容"
     database.close()
 
 

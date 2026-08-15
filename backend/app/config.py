@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import secrets
@@ -62,6 +63,14 @@ class PushSettings(BaseModel):
     feishu_app_secret: str = ""
     feishu_recipient_type: str = "mobile"  # mobile | email
     feishu_recipient: str = ""
+    email_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_user: str = ""
+    smtp_password: str = ""
+    email_from: str = ""
+    email_to: str = ""
+    email_use_tls: bool = True  # True=SSL(465), False=STARTTLS(587)
     enabled: bool = False
 
 
@@ -147,6 +156,7 @@ class SettingsStore:
         settings = AppSettings.model_validate(data)
         settings.llm.api_key = unprotect(settings.llm.api_key)
         settings.push.feishu_app_secret = unprotect(settings.push.feishu_app_secret)
+        settings.push.smtp_password = unprotect(settings.push.smtp_password)
         settings.security.access_token = unprotect(settings.security.access_token)
 
         host = os.getenv("QINGLIU_HOST")
@@ -155,10 +165,8 @@ class SettingsStore:
         if host:
             settings.host = host
         if port:
-            try:
+            with contextlib.suppress(ValueError):
                 settings.port = int(port)
-            except ValueError:
-                pass
         if token:
             settings.security.access_token = token
 
@@ -175,6 +183,9 @@ class SettingsStore:
         payload.setdefault("llm", {})["api_key"] = protect(payload.get("llm", {}).get("api_key") or "")
         payload.setdefault("push", {})["feishu_app_secret"] = protect(
             payload.get("push", {}).get("feishu_app_secret") or ""
+        )
+        payload.setdefault("push", {})["smtp_password"] = protect(
+            payload.get("push", {}).get("smtp_password") or ""
         )
         payload.setdefault("security", {})["access_token"] = protect(
             payload.get("security", {}).get("access_token") or ""

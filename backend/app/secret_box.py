@@ -1,11 +1,27 @@
+"""敏感配置加密。
+
+- Windows：使用系统 DPAPI（CryptProtectData），无需配置。
+- 其他平台（Linux/macOS/Docker）：使用 Fernet 对称加密，
+  密钥由环境变量 QINGLIU_SECRET_KEY 派生（任意长度字符串）。
+  未设置密钥时回退明文存储并记录警告（保持可用性）。
+"""
+
 from __future__ import annotations
 
 import base64
 import ctypes
+import hashlib
+import logging
+import os
 import sys
 from ctypes import wintypes
 
-PREFIX = "dpapi:"
+logger = logging.getLogger("qingliu.secret_box")
+
+DPAPI_PREFIX = "dpapi:"
+FERNET_PREFIX = "fernet:"
+
+_fernet = None
 
 
 class DATA_BLOB(ctypes.Structure):
@@ -52,25 +68,73 @@ def _win_crypt(data: bytes, protect: bool) -> bytes:
         ctypes.windll.kernel32.LocalFree(blob_out.pbData)
 
 
-def protect(value: str) -> str:
-    if not value or value.startswith(PREFIX):
-        return value
-    if sys.platform != "win32":
-        return value
+def _get_fernet():
+    """构建 Fernet 实例（惰性、带缓存）。密钥缺失返回 None。"""
+    global _fernet
+    if _fernet is not None:
+        return _fernet
+    secret = os.getenv("QINGLIU_SECRET_KEY", "").strip()
+    if not secret:
+        return None
     try:
-        encrypted = _win_crypt(value.encode("utf-8"), True)
-    except Exception:
+        from cryptography.fernet import Fernet
+    except ImportError:
+        logger.warning("未安装 cryptography，无法加密敏感配置")
+        return None
+    # 任意长度密钥 -> 32 字节 urlsafe base64 密钥
+    digest = hashlib.sha256(secret.encode("utf-8")).digest()
+    _fernet = Fernet(base64.urlsafe_b64encode(digest))
+    return _fernet
+
+
+def _plain_fallback(value: str) -> str:
+    logger.warning(
+        "敏感配置未加密存储：请设置 QINGLIU_SECRET_KEY 环境变量（Docker/Linux 部署建议）。"
+    )
+    return value
+
+
+def protect(value: str) -> str:
+    if not value or value.startswith((DPAPI_PREFIX, FERNET_PREFIX)):
         return value
-    return PREFIX + base64.b64encode(encrypted).decode("ascii")
+    # Windows 优先 DPAPI
+    if sys.platform == "win32":
+        try:
+            encrypted = _win_crypt(value.encode("utf-8"), True)
+        except Exception:
+            return _plain_fallback(value)
+        return DPAPI_PREFIX + base64.b64encode(encrypted).decode("ascii")
+    # 其他平台用 Fernet
+    fernet = _get_fernet()
+    if fernet is None:
+        return _plain_fallback(value)
+    try:
+        token = fernet.encrypt(value.encode("utf-8")).decode("ascii")
+    except Exception:
+        return _plain_fallback(value)
+    return FERNET_PREFIX + token
 
 
 def unprotect(value: str) -> str:
-    if not value or not value.startswith(PREFIX):
+    if not value:
         return value
-    if sys.platform != "win32":
-        return value[len(PREFIX):]
-    try:
-        raw = base64.b64decode(value[len(PREFIX):])
-        return _win_crypt(raw, False).decode("utf-8")
-    except Exception:
-        return value[len(PREFIX):]
+    if value.startswith(DPAPI_PREFIX):
+        if sys.platform != "win32":
+            logger.warning("检测到 DPAPI 加密配置，但当前系统不是 Windows，无法解密")
+            return ""
+        try:
+            raw = base64.b64decode(value[len(DPAPI_PREFIX):])
+            return _win_crypt(raw, False).decode("utf-8")
+        except Exception:
+            return ""
+    if value.startswith(FERNET_PREFIX):
+        fernet = _get_fernet()
+        if fernet is None:
+            logger.error("检测到 Fernet 加密配置，但未设置 QINGLIU_SECRET_KEY，无法解密")
+            return ""
+        try:
+            return fernet.decrypt(value[len(FERNET_PREFIX):].encode("ascii")).decode("utf-8")
+        except Exception:
+            logger.error("Fernet 解密失败：QINGLIU_SECRET_KEY 可能已变更")
+            return ""
+    return value

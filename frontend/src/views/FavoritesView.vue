@@ -76,8 +76,10 @@ onMounted(load)
       <div class="space-y-3">
         <div v-for="article in articles" :key="article.id" class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-0">
           <div class="min-w-0">
-            <a :href="article.url" target="_blank" rel="noreferrer" class="font-medium hover:text-brand-600">{{ article.title }}</a>
-            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }}</div>
+            <router-link :to="`/read/${article.id}`" class="font-medium hover:text-brand-600">{{ article.title }}</router-link>
+            <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
+              <a :href="article.url" target="_blank" rel="noreferrer" class="text-brand-600 hover:underline">{{ t('view_original') }}</a>
+            </div>
           </div>
           <div class="flex shrink-0 items-center gap-2">
             <button class="rounded px-2 py-1 text-xs border border-slate-200 text-slate-500" @click="removeArticleFavorite(article)">

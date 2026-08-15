@@ -349,7 +349,7 @@ def _run_pipeline_impl(
         stats["digests"] += 1
         if push and settings.push.enabled:
             message = _digest_message(topic["name"], articles, digest_id)
-            for channel_name in ("ntfy", "feishu"):
+            for channel_name in ("ntfy", "feishu", "email"):
                 channel = get_channel(channel_name)
                 if channel and _channel_configured(channel_name, settings):
                     try:
@@ -359,6 +359,7 @@ def _run_pipeline_impl(
                     push_results.append(result)
     stats["push_results"] = push_results
     stats["duration_seconds"] = round(time.time() - started, 2)
+    _record_pipeline_run(db, stats)
     logger.info(
         "pipeline finished: collected=%s candidates=%s selected=%s digests=%s duration=%s",
         stats["collected"],
@@ -368,6 +369,44 @@ def _run_pipeline_impl(
         stats["duration_seconds"],
     )
     return stats
+
+
+def _record_pipeline_run(db: Database, stats: dict[str, Any]) -> None:
+    """把一次管线运行写入 pipeline_runs 表，供状态看板展示。"""
+    try:
+        push_ok = sum(1 for item in stats.get("push_results", []) if item.get("ok"))
+        push_failed = len(stats.get("push_results", [])) - push_ok
+        push_errors = [
+            {"channel": item.get("channel"), "error": item.get("error")}
+            for item in stats.get("push_results", [])
+            if not item.get("ok")
+        ]
+        llm_usage = stats.get("llm_usage") or {}
+        db.execute(
+            """
+            INSERT INTO pipeline_runs
+            (started_at,duration_seconds,collected,candidates,scored_candidates,selected,digests,
+             push_ok,push_failed,push_errors,llm_calls,status,error)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                str(stats.get("started_at") or time.strftime("%Y-%m-%d %H:%M:%S")),
+                float(stats.get("duration_seconds") or 0),
+                int(stats.get("collected") or 0),
+                int(stats.get("candidates") or 0),
+                int(stats.get("scored_candidates") or 0),
+                int(stats.get("selected") or 0),
+                int(stats.get("digests") or 0),
+                push_ok,
+                push_failed,
+                json.dumps(push_errors, ensure_ascii=False),
+                int(llm_usage.get("count") or 0),
+                "skipped" if stats.get("skipped") else "success",
+                str(stats.get("reason") or ""),
+            ),
+        )
+    except Exception as exc:
+        logger.warning("记录管线运行失败: %s", exc)
 
 
 def _digest_message(topic_name: str, articles: list[dict[str, Any]], digest_id: int) -> PushMessage:
@@ -387,5 +426,12 @@ def _channel_configured(name: str, settings: AppSettings) -> bool:
             settings.push.feishu_app_id
             and settings.push.feishu_app_secret
             and settings.push.feishu_recipient
+        )
+    if name == "email":
+        return bool(
+            settings.push.email_enabled
+            and settings.push.smtp_host
+            and settings.push.email_from
+            and settings.push.email_to
         )
     return False

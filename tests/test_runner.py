@@ -1,6 +1,6 @@
+from backend.app.config import AppSettings
 from backend.app.pipeline.models import CandidateArticle
 from backend.app.runner import _digest_input_limit, _load_disliked, _prelimit_candidates, _select_for_digest
-from backend.app.config import AppSettings
 
 
 def test_select_for_digest_caps_and_diversifies():
