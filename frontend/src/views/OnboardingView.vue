@@ -60,7 +60,7 @@ onMounted(load)
         <section>
           <h2 class="font-medium text-slate-800">{{ t('llm_scoring') }}</h2>
           <label class="mt-3 block text-sm text-slate-600">{{ t('api_key_label') }}</label>
-          <input v-model="form.llm.api_key" type="password" :placeholder="t('api_key_placeholder')" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input v-model="form.llm.api_key" type="password" autocomplete="new-password" :placeholder="t('api_key_placeholder')" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <label class="block text-sm text-slate-600">{{ t('base_url') }}
               <input v-model="form.llm.base_url" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
@@ -90,7 +90,7 @@ onMounted(load)
               <input v-model="form.push.feishu_app_id" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
             </label>
             <label class="block text-sm text-slate-600">{{ t('feishu_app_secret') }}
-              <input v-model="form.push.feishu_app_secret" type="password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+              <input v-model="form.push.feishu_app_secret" type="password" autocomplete="new-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
             </label>
             <label class="block text-sm text-slate-600">{{ t('recipient_type') }}
               <select v-model="form.push.feishu_recipient_type" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2">

@@ -168,7 +168,7 @@ onMounted(load)
           <input v-model="settings.llm.base_url" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         <label class="text-sm text-slate-600">{{ t('api_key') }}
-          <input v-model="settings.llm.api_key" type="password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input v-model="settings.llm.api_key" type="password" autocomplete="new-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         <label class="text-sm text-slate-600">{{ t('model') }}
           <input v-model="settings.llm.model" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
@@ -272,7 +272,7 @@ onMounted(load)
           <input v-model="settings.push.feishu_app_id" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         <label class="text-sm text-slate-600">{{ t('feishu_app_secret') }}
-          <input v-model="settings.push.feishu_app_secret" type="password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+          <input v-model="settings.push.feishu_app_secret" type="password" autocomplete="new-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
         </label>
         <label class="text-sm text-slate-600">{{ t('feishu_recipient') }}
           <input v-model="settings.push.feishu_recipient" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
@@ -299,7 +299,7 @@ onMounted(load)
             <input v-model="settings.push.smtp_user" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
           </label>
           <label class="text-sm text-slate-600">{{ t('smtp_password') }}
-            <input v-model="settings.push.smtp_password" type="password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <input v-model="settings.push.smtp_password" type="password" autocomplete="new-password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
           </label>
           <label class="text-sm text-slate-600">{{ t('email_from') }}
             <input v-model="settings.push.email_from" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />

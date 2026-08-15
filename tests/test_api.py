@@ -55,6 +55,30 @@ def test_settings_update_display_mode(tmp_path, monkeypatch):
     database.close()
 
 
+def test_settings_update_masks_secrets(tmp_path, monkeypatch):
+    """PUT /api/settings 响应中的 API key / 飞书 Secret / SMTP 密码必须掩码，不能回传明文。"""
+    app, database = _make_app(tmp_path, monkeypatch)
+    main.store.settings.llm.api_key = "sk-1234567890abcdef"
+    main.store.settings.push.feishu_app_secret = "feishu-secret-xyz"
+    main.store.settings.push.smtp_password = "smtp-pass-xyz"
+    main.store.save()
+
+    with TestClient(app) as client:
+        # 保存任意设置，响应不应包含明文密钥
+        response = client.put("/api/settings", json={"host": "127.0.0.1"})
+        data = response.json()
+        assert "sk-1234567890abcdef" not in data["llm"]["api_key"]
+        assert "*" in data["llm"]["api_key"]
+        assert "feishu-secret-xyz" not in data["push"]["feishu_app_secret"]
+        assert "smtp-pass-xyz" not in data["push"]["smtp_password"]
+
+        # GET 也应掩码
+        data = client.get("/api/settings").json()
+        assert "sk-1234567890abcdef" not in data["llm"]["api_key"]
+        assert "*" in data["llm"]["api_key"]
+    database.close()
+
+
 def test_lan_mode_requires_token(tmp_path, monkeypatch):
     app, database = _make_app(tmp_path, monkeypatch)
     main.store.settings.security.lan_mode = True

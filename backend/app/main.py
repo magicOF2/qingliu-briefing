@@ -319,7 +319,15 @@ def create_app() -> FastAPI:
         settings = AppSettings.model_validate(merged)
         store.save(settings)
         reload_scheduler(_scheduler, db)
-        return store.settings.model_dump()
+        # 与 GET 一致：响应中的敏感字段必须掩码，避免明文回传给前端
+        data = store.settings.model_dump()
+        if data["llm"]["api_key"]:
+            data["llm"]["api_key"] = mask_secret(data["llm"]["api_key"])
+        if data["push"]["feishu_app_secret"]:
+            data["push"]["feishu_app_secret"] = mask_secret(data["push"]["feishu_app_secret"])
+        if data["push"]["smtp_password"]:
+            data["push"]["smtp_password"] = mask_secret(data["push"]["smtp_password"])
+        return data
 
     @app.post("/api/settings/reset-token")
     def reset_token():
