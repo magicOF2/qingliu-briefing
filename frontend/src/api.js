@@ -89,6 +89,7 @@ export const api = {
     body: JSON.stringify({ item_type: itemType, item_id: itemId, favorite })
   }),
   runPipeline: (data = {}) => request('/pipeline/run', { method: 'POST', body: JSON.stringify(data) }),
+  pipelineStatus: () => request('/pipeline/status'),
   testPush: (channel = 'all') => request('/push/test', { method: 'POST', body: JSON.stringify({ channel }) })
 }
 

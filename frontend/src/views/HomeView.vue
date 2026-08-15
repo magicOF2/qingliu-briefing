@@ -49,23 +49,109 @@ async function loadArticles() {
 }
 
 async function runPipeline() {
+  if (busy.value) return
   busy.value = true
   notice.value = ''
   try {
     const result = await api.runPipeline({ collect: true, push: false })
-    notice.value = result.skipped
-      ? t('pipeline_skipped')
-      : t('run_summary', {
-          collected: result.collected,
-          candidates: result.candidates,
-          selected: result.selected,
-          digests: result.digests
-        })
-    await refresh()
+    if (result.skipped) {
+      notice.value = t('pipeline_skipped')
+      busy.value = false
+      return
+    }
+    notice.value = t('pipeline_started')
+    await pollPipelineJob(result.job_id)
   } catch (error) {
     notice.value = error.message
-  } finally {
     busy.value = false
+  }
+}
+
+async function pollPipelineJob(jobId) {
+  for (let i = 0; i < 240; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    const job = await api.job(jobId)
+    if (job.status === 'success') {
+      notice.value = job.message || t('run_done')
+      busy.value = false
+      await refresh()
+      return
+    }
+    if (job.status === 'failed') {
+      notice.value = job.message || t('run_failed')
+      busy.value = false
+      return
+    }
+    notice.value = t('pipeline_progress', { progress: job.progress || 0 })
+  }
+  notice.value = t('run_timeout')
+  busy.value = false
+}
+
+// 启动即跑/已有任务时，页面加载后按钮直接显示运行状态
+async function checkPipelineStatus() {
+  try {
+    const status = await api.pipelineStatus()
+    if (status.running) {
+      busy.value = true
+      notice.value = t('pipeline_running')
+    }
+  } catch {
+    // 状态查询失败不阻塞页面
+  }
+}
+
+async function toggleStoryFavorite(story) {
+  if (!activeDigest.value) return
+  const key = activeDigest.value.id * 1000 + story.story_id
+  const favorite = !story.favorite
+  await api.setFavorite('story', key, favorite)
+  story.favorite = favorite
+}
+
+async function shareArticle(article) {
+  const shareData = {
+    title: article.title || '',
+    text: `${article.title}\n${article.source_name || ''} ${article.url || ''}`,
+    url: article.url || ''
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData)
+      return
+    } catch {
+      // 用户取消分享或分享失败，回退到复制链接
+    }
+  }
+  await copyToClipboard(article.url)
+}
+
+async function shareDigest() {
+  if (!activeDigest.value) return
+  const base = store.settings?.push?.public_base_url || ''
+  const url = base ? `${base}/digest/${activeDigest.value.id}` : `/digest/${activeDigest.value.id}`
+  const shareData = {
+    title: activeDigest.value.topic_name || '',
+    text: `${activeDigest.value.topic_name || '清流简报'} - ${activeDigest.value.overview || ''}`,
+    url
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share(shareData)
+      return
+    } catch {
+      // 用户取消分享或分享失败，回退到复制链接
+    }
+  }
+  await copyToClipboard(url)
+}
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    notice.value = t('copied')
+  } catch {
+    notice.value = t('copy_failed')
   }
 }
 
@@ -91,6 +177,18 @@ async function openDigestById(digestId) {
 
 async function loadDigest(id) {
   activeDigest.value = await api.digest(id)
+  // 标记已收藏的话题
+  try {
+    const fav = await api.favorites()
+    const favKeys = new Set(fav.stories.map((item) => item.digest_id * 1000 + item.story_id))
+    for (const cluster of [activeDigest.value.story_clusters, activeDigest.value.story_clusters_en]) {
+      for (const story of cluster || []) {
+        story.favorite = favKeys.has(activeDigest.value.id * 1000 + story.story_id)
+      }
+    }
+  } catch {
+    // 收藏状态加载失败不阻塞阅读
+  }
 }
 
 async function selectVersion() {
@@ -171,6 +269,7 @@ function confidenceStyle(confidence) {
 }
 
 onMounted(async () => {
+  await checkPipelineStatus()
   await refresh()
   if (route.params.id) await openDigestById(route.params.id)
 })
@@ -247,6 +346,7 @@ watch(() => route.params.id, async (id) => {
               </option>
             </select>
             <a :href="`/api/digests/${activeDigest.id}/export`" class="text-sm text-brand-600 hover:underline">{{ t('export_markdown') }}</a>
+            <button class="text-sm text-brand-600 hover:underline" @click="shareDigest">{{ t('share') }}</button>
           </div>
         </div>
         <p v-if="activeDigest.overview" class="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
@@ -260,12 +360,21 @@ watch(() => route.params.id, async (id) => {
                   <h3 class="font-semibold text-slate-900">{{ story.story_title }}</h3>
                   <p class="mt-1 text-xs text-slate-500">{{ t('story_sources', { count: story.source_count }) }} · {{ t('story_reports', { count: story.article_ids.length }) }}</p>
                 </div>
-                <button
-                  class="shrink-0 rounded-lg border px-2 py-1 text-xs text-slate-500 hover:border-brand-500 hover:text-brand-600"
-                  @click="toggleStory(story.story_id)"
-                >
-                  {{ expandedStories[story.story_id] ? t('hide_sources') : t('view_sources') }}
-                </button>
+                <div class="flex shrink-0 items-center gap-1">
+                  <button
+                    class="text-base text-amber-500 hover:opacity-70"
+                    :title="story.favorite ? t('unfavorite') : t('favorite_story')"
+                    @click="toggleStoryFavorite(story)"
+                  >
+                    {{ story.favorite ? '★' : '☆' }}
+                  </button>
+                  <button
+                    class="shrink-0 rounded-lg border px-2 py-1 text-xs text-slate-500 hover:border-brand-500 hover:text-brand-600"
+                    @click="toggleStory(story.story_id)"
+                  >
+                    {{ expandedStories[story.story_id] ? t('hide_sources') : t('view_sources') }}
+                  </button>
+                </div>
               </div>
               <p class="mt-3 text-sm text-slate-700">{{ story.summary }}</p>
               <div v-if="expandedStories[story.story_id]" class="mt-3 space-y-2 border-t border-slate-100 pt-3">
@@ -360,7 +469,7 @@ watch(() => route.params.id, async (id) => {
       </div>
       <div v-if="!articles.length" class="py-4 text-center text-sm text-slate-400">{{ t('no_results') }}</div>
       <div class="space-y-3">
-        <div v-for="article in articles" :key="article.id" class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-0">
+        <div v-for="article in articles" :key="article.id" class="border-b border-slate-100 pb-3 last:border-0">
           <div class="min-w-0">
             <router-link :to="`/read/${article.id}`" class="font-medium hover:text-brand-600">{{ article.title }}</router-link>
             <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
@@ -380,27 +489,33 @@ watch(() => route.params.id, async (id) => {
               </button>
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="mt-2 flex flex-wrap items-center gap-2">
             <button
-              class="text-base text-amber-500 hover:opacity-70"
-              :title="article.favorite ? t('unfavorite') : t('favorite')"
+              class="flex items-center gap-1 rounded-md border border-amber-300 px-2 py-1 text-xs text-amber-600"
               @click="toggleArticleFavorite(article)"
             >
-              {{ article.favorite ? '★' : '☆' }}
+              <span>{{ article.favorite ? '★' : '☆' }}</span>
+              <span>{{ article.favorite ? t('favorite') : t('favorite') }}</span>
             </button>
             <button
-              class="rounded px-2 py-1 text-xs border"
-              :class="article.read_state === 'later' ? 'bg-amber-50 border-amber-300 text-amber-700' : 'border-brand-500 text-brand-600'"
+              class="rounded-md border px-2 py-1 text-xs"
+              :class="article.read_state === 'later' ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-brand-500 text-brand-600'"
               @click="toggleLater(article)"
             >
               {{ article.read_state === 'later' ? t('remove_later') : t('read_later') }}
             </button>
             <button
               v-if="article.read_state !== 'read'"
-              class="rounded px-2 py-1 text-xs border border-slate-200 text-slate-500"
+              class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500"
               @click="markRead(article)"
             >
               {{ t('mark_read') }}
+            </button>
+            <button
+              class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500"
+              @click="shareArticle(article)"
+            >
+              {{ t('share') }}
             </button>
           </div>
         </div>
@@ -410,32 +525,38 @@ watch(() => route.params.id, async (id) => {
     <section v-if="laterArticles.length" class="rounded-xl border border-slate-200 bg-white p-4">
       <h2 class="mb-3 font-medium text-slate-700">{{ t('read_later') }}</h2>
       <div class="space-y-3">
-        <div v-for="article in laterArticles" :key="article.id" class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-0">
+        <div v-for="article in laterArticles" :key="article.id" class="border-b border-slate-100 pb-3 last:border-0">
           <div class="min-w-0">
             <router-link :to="`/read/${article.id}`" class="font-medium hover:text-brand-600">{{ article.title }}</router-link>
             <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
               <a :href="article.url" target="_blank" rel="noreferrer" class="text-brand-600 hover:underline">{{ t('view_original') }}</a>
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
+          <div class="mt-2 flex flex-wrap items-center gap-2">
             <button
-              class="text-base text-amber-500 hover:opacity-70"
-              :title="article.favorite ? t('unfavorite') : t('favorite')"
+              class="flex items-center gap-1 rounded-md border border-amber-300 px-2 py-1 text-xs text-amber-600"
               @click="toggleArticleFavorite(article)"
             >
-              {{ article.favorite ? '★' : '☆' }}
+              <span>{{ article.favorite ? '★' : '☆' }}</span>
+              <span>{{ t('favorite') }}</span>
             </button>
             <button
-              class="rounded px-2 py-1 text-xs border border-amber-300 text-amber-700"
+              class="rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-700"
               @click="toggleLater(article)"
             >
               {{ t('remove_later') }}
             </button>
             <button
-              class="rounded px-2 py-1 text-xs border border-slate-200 text-slate-500"
+              class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500"
               @click="markRead(article)"
             >
               {{ t('mark_read') }}
+            </button>
+            <button
+              class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500"
+              @click="shareArticle(article)"
+            >
+              {{ t('share') }}
             </button>
           </div>
         </div>

@@ -5,9 +5,11 @@ import { useI18n } from '../i18n'
 
 const { t } = useI18n()
 const topics = ref([])
+const stories = ref([])
 const articles = ref([])
 const loading = ref(true)
 const error = ref('')
+const expandedStories = ref({})
 
 async function load() {
   loading.value = true
@@ -15,6 +17,7 @@ async function load() {
   try {
     const data = await api.favorites()
     topics.value = data.topics || []
+    stories.value = data.stories || []
     articles.value = data.articles || []
   } catch (err) {
     error.value = err.message
@@ -25,6 +28,11 @@ async function load() {
 
 async function removeTopicFavorite(topic) {
   await api.setFavorite('topic', topic.id, false)
+  await load()
+}
+
+async function removeStoryFavorite(story) {
+  await api.setFavorite('story', story.digest_id * 1000 + story.story_id, false)
   await load()
 }
 
@@ -44,6 +52,10 @@ async function markRead(article) {
   article.read_state = 'read'
 }
 
+function toggleStory(storyId) {
+  expandedStories.value[storyId] = !expandedStories.value[storyId]
+}
+
 onMounted(load)
 </script>
 
@@ -55,6 +67,40 @@ onMounted(load)
     </div>
 
     <div v-if="error" class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ error }}</div>
+
+    <section v-if="stories.length" class="rounded-xl border border-slate-200 bg-white p-4">
+      <h2 class="mb-3 font-medium text-slate-700">{{ t('favorite_stories') }}</h2>
+      <div class="space-y-3">
+        <div v-for="story in stories" :key="story.favorite_id" class="rounded-xl border border-slate-200 p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h3 class="font-semibold text-slate-900">{{ story.story_title }}</h3>
+              <p class="mt-1 text-xs text-slate-500">
+                {{ story.topic_name }} · {{ story.digest_date }} ·
+                {{ t('story_sources', { count: story.source_count }) }} ·
+                {{ t('story_reports', { count: story.article_ids.length }) }}
+              </p>
+            </div>
+            <button class="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-500" @click="removeStoryFavorite(story)">
+              {{ t('unfavorite') }}
+            </button>
+          </div>
+          <p class="mt-2 text-sm text-slate-700">{{ story.summary }}</p>
+          <button class="mt-2 text-xs text-brand-600 hover:underline" @click="toggleStory(story.story_id)">
+            {{ expandedStories[story.story_id] ? t('hide_sources') : t('view_sources') }}
+          </button>
+          <div v-if="expandedStories[story.story_id]" class="mt-2 space-y-1 border-t border-slate-100 pt-2">
+            <p v-for="source in story.source_names" :key="source" class="text-xs text-slate-400">{{ source }}</p>
+            <router-link
+              :to="`/digest/${story.digest_id}`"
+              class="inline-block text-xs text-brand-600 hover:underline"
+            >
+              {{ t('view_digest') }}
+            </router-link>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <section v-if="topics.length" class="rounded-xl border border-slate-200 bg-white p-4">
       <h2 class="mb-3 font-medium text-slate-700">{{ t('favorite_topics') }}</h2>
@@ -74,25 +120,25 @@ onMounted(load)
     <section v-if="articles.length" class="rounded-xl border border-slate-200 bg-white p-4">
       <h2 class="mb-3 font-medium text-slate-700">{{ t('favorite_articles') }}</h2>
       <div class="space-y-3">
-        <div v-for="article in articles" :key="article.id" class="flex items-start justify-between gap-4 border-b border-slate-100 pb-3 last:border-0">
+        <div v-for="article in articles" :key="article.id" class="border-b border-slate-100 pb-3 last:border-0">
           <div class="min-w-0">
             <router-link :to="`/read/${article.id}`" class="font-medium hover:text-brand-600">{{ article.title }}</router-link>
             <div class="mt-1 text-xs text-slate-500">{{ article.source_name }} · {{ article.published_at?.slice(0, 10) }} ·
               <a :href="article.url" target="_blank" rel="noreferrer" class="text-brand-600 hover:underline">{{ t('view_original') }}</a>
             </div>
           </div>
-          <div class="flex shrink-0 items-center gap-2">
-            <button class="rounded px-2 py-1 text-xs border border-slate-200 text-slate-500" @click="removeArticleFavorite(article)">
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <button class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500" @click="removeArticleFavorite(article)">
               {{ t('unfavorite') }}
             </button>
             <button
-              class="rounded px-2 py-1 text-xs border"
+              class="rounded-md border px-2 py-1 text-xs"
               :class="article.read_state === 'later' ? 'border-amber-300 text-amber-700' : 'border-brand-500 text-brand-600'"
               @click="toggleLater(article)"
             >
               {{ article.read_state === 'later' ? t('remove_later') : t('read_later') }}
             </button>
-            <button v-if="article.read_state !== 'read'" class="rounded px-2 py-1 text-xs border border-slate-200 text-slate-500" @click="markRead(article)">
+            <button v-if="article.read_state !== 'read'" class="rounded-md border border-slate-200 px-2 py-1 text-xs text-slate-500" @click="markRead(article)">
               {{ t('mark_read') }}
             </button>
           </div>
@@ -101,7 +147,7 @@ onMounted(load)
     </section>
 
     <div
-      v-if="!loading && !topics.length && !articles.length"
+      v-if="!loading && !topics.length && !stories.length && !articles.length"
       class="rounded-xl border border-dashed border-slate-200 bg-white p-10 text-center text-sm text-slate-400"
     >
       {{ t('favorites_empty') }}

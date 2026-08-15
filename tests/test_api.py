@@ -264,6 +264,74 @@ def test_favorites_endpoints(tmp_path, monkeypatch):
     database.close()
 
 
+def test_story_favorites_endpoints(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    now = "2026-08-15 00:00:00"
+    digest_id = database.execute(
+        "INSERT INTO digests(date,topic_id,title,content_md,overview,deep_summaries,story_clusters,article_ids,created_at,status) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (
+            "2026-08-15",
+            1,
+            "AI 前沿 · 2026-08-15",
+            "内容",
+            "速览",
+            "{}",
+            '[{"story_id":0,"story_title":"谷歌发布新模型","summary":"详细概括","article_ids":[1],"source_names":["源A"],"source_count":1},'
+            '{"story_id":1,"story_title":"OpenAI 新动作","summary":"概括二","article_ids":[2],"source_names":["源B"],"source_count":1}]',
+            "[1,2]",
+            now,
+            "published",
+        ),
+    )
+    story_key = digest_id * 1000 + 0
+    with TestClient(app) as client:
+        # 收藏话题
+        response = client.put(
+            "/api/favorites",
+            json={"item_type": "story", "item_id": story_key, "favorite": True},
+        )
+        assert response.status_code == 200
+        data = client.get("/api/favorites").json()
+        assert len(data["stories"]) == 1
+        assert data["stories"][0]["story_title"] == "谷歌发布新模型"
+        assert data["stories"][0]["digest_id"] == digest_id
+        assert data["stories"][0]["summary"] == "详细概括"
+        # 取消收藏
+        client.put("/api/favorites", json={"item_type": "story", "item_id": story_key, "favorite": False})
+        data = client.get("/api/favorites").json()
+        assert data["stories"] == []
+        # 收藏不存在的话题 -> 404
+        response = client.put(
+            "/api/favorites",
+            json={"item_type": "story", "item_id": digest_id * 1000 + 99, "favorite": True},
+        )
+        assert response.status_code == 404
+    database.close()
+
+
+def test_pipeline_run_async(tmp_path, monkeypatch):
+    app, database = _make_app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        response = client.post("/api/pipeline/run", json={"collect": False, "push": False})
+        assert response.status_code == 200
+        job_id = response.json()["job_id"]
+        assert job_id > 0
+        # 等待任务完成
+        job = {"status": "running"}
+        for _ in range(50):
+            job = client.get(f"/api/jobs/{job_id}").json()
+            if job["status"] in {"success", "failed"}:
+                break
+            time.sleep(0.1)
+        assert job["status"] in {"success", "failed"}
+        # status 接口可用
+        status = client.get("/api/pipeline/status").json()
+        assert "running" in status
+        assert "latest" in status
+    database.close()
+
+
 def test_background_job_progress(tmp_path, monkeypatch):
     app, database = _make_app(tmp_path, monkeypatch)
     with TestClient(app) as client:

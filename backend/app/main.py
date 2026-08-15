@@ -512,7 +512,38 @@ def create_app() -> FastAPI:
             article["source_names"] = parse_json_str_list(article.get("source_names"))
             article["favorite"] = 1
             article.pop("full_text", None)
-        return {"topics": topics, "articles": articles}
+
+        # 收藏的话题（story）：item_id = digest_id * 1000 + story_id
+        story_rows = db.query(
+            "SELECT f.id AS favorite_id, f.created_at AS favorited_at, f.item_id, d.id AS digest_id, "
+            "COALESCE(t.name, '综合') AS topic_name, d.date AS digest_date, d.story_clusters "
+            "FROM favorites f JOIN digests d ON d.id = f.item_id / 1000 "
+            "LEFT JOIN topics t ON t.id = d.topic_id "
+            "WHERE f.item_type='story' ORDER BY f.id DESC"
+        )
+        stories = []
+        for row in story_rows:
+            story_id = int(row["item_id"]) % 1000
+            clusters = parse_json_value(row.get("story_clusters"), [])
+            story = next((item for item in clusters if int(item.get("story_id", -1)) == story_id), None)
+            if not story:
+                continue
+            stories.append(
+                {
+                    "favorite_id": int(row["favorite_id"]),
+                    "favorited_at": row.get("favorited_at"),
+                    "digest_id": int(row["digest_id"]),
+                    "topic_name": row.get("topic_name"),
+                    "digest_date": row.get("digest_date"),
+                    "story_id": story_id,
+                    "story_title": story.get("story_title") or "",
+                    "summary": story.get("summary") or "",
+                    "article_ids": [int(item) for item in (story.get("article_ids") or [])],
+                    "source_count": int(story.get("source_count") or 0),
+                    "source_names": list(story.get("source_names") or []),
+                }
+            )
+        return {"topics": topics, "articles": articles, "stories": stories}
 
     @app.put("/api/favorites")
     def set_favorite(payload: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
@@ -522,11 +553,24 @@ def create_app() -> FastAPI:
         except (TypeError, ValueError) as exc:
             raise HTTPException(400, "item_id 必须是数字") from exc
         favorite = bool(payload.get("favorite", True))
-        if item_type not in {"article", "topic"}:
-            raise HTTPException(400, "item_type 必须是 article 或 topic")
-        table = "articles" if item_type == "article" else "topics"
-        if not db.query_one(f"SELECT id FROM {table} WHERE id=?", (item_id,)):
-            raise HTTPException(404, "收藏对象不存在")
+        if item_type not in {"article", "topic", "story"}:
+            raise HTTPException(400, "item_type 必须是 article / topic / story")
+        if item_type == "story":
+            # item_id = digest_id * 1000 + story_id
+            digest_id = item_id // 1000
+            story_id = item_id % 1000
+            if not db.query_one("SELECT id FROM digests WHERE id=?", (digest_id,)):
+                raise HTTPException(404, "简报不存在")
+            clusters = parse_json_value(
+                db.query_one("SELECT story_clusters FROM digests WHERE id=?", (digest_id,)).get("story_clusters"),
+                [],
+            )
+            if not any(int(item.get("story_id", -1)) == story_id for item in clusters):
+                raise HTTPException(404, "话题不存在")
+        else:
+            table = "articles" if item_type == "article" else "topics"
+            if not db.query_one(f"SELECT id FROM {table} WHERE id=?", (item_id,)):
+                raise HTTPException(404, "收藏对象不存在")
         now = time.strftime("%Y-%m-%d %H:%M:%S")
         if favorite:
             db.execute(
@@ -651,12 +695,65 @@ def create_app() -> FastAPI:
         return {"article_id": article_id, "feedback": feedback}
 
     @app.post("/api/pipeline/run")
-    async def trigger_pipeline(payload: dict[str, Any] = Body(default={}), db: Database = Depends(get_db)):
+    def trigger_pipeline(payload: dict[str, Any] = Body(default={}), db: Database = Depends(get_db)):
+        """异步启动管线：创建 background_job 后立即返回 job_id，前端轮询进度。"""
+        import threading
+
+        from .story_translate import _update_job
+
         settings = store.settings
         push = bool(payload.get("push", True))
         collect = bool(payload.get("collect", True))
-        result = await run_in_threadpool(run_pipeline, db, settings, collect, push)
-        return result
+        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        job_id = db.execute(
+            "INSERT INTO background_jobs(type,status,progress,message,created_at) VALUES (?,?,?,?,?)",
+            ("pipeline", "running", 5, "任务已开始", now),
+        )
+
+        def _run():
+            try:
+                _update_job(db, job_id, progress=10, message="正在采集与打分…")
+                result = run_pipeline(db, settings, collect, push)
+                if result.get("skipped"):
+                    _update_job(db, job_id, status="failed", progress=100, message=str(result.get("reason") or "已有任务在运行"))
+                    return
+                _update_job(
+                    db,
+                    job_id,
+                    status="success",
+                    progress=100,
+                    message=(
+                        f"采集 {result.get('collected', 0)} 篇，精选 {result.get('selected', 0)} 篇，"
+                        f"生成 {result.get('digests', 0)} 份简报"
+                    ),
+                )
+            except Exception as exc:
+                _update_job(db, job_id, status="failed", progress=100, message=str(exc)[:500])
+
+        thread = threading.Thread(target=_run, daemon=True)
+        thread.start()
+        return {"started": True, "job_id": job_id}
+
+    @app.get("/api/pipeline/status")
+    def pipeline_status(db: Database = Depends(get_db)):
+        """当前是否有管线在运行（含启动即跑），供前端按钮状态判断。"""
+        running = False
+        lock_path = db.data_dir / "pipeline.lock"
+        if lock_path.exists():
+            try:
+                age = time.time() - lock_path.stat().st_mtime
+                running = age < 30 * 60  # 与 PipelineLock.STALE_SECONDS 一致
+            except OSError:
+                running = False
+        if not running:
+            row = db.query_one(
+                "SELECT id FROM background_jobs WHERE type='pipeline' AND status='running' ORDER BY id DESC LIMIT 1"
+            )
+            running = row is not None
+        latest = db.query_one(
+            "SELECT * FROM background_jobs WHERE type='pipeline' ORDER BY id DESC LIMIT 1"
+        )
+        return {"running": running, "latest": latest}
 
     @app.post("/api/push/test")
     async def test_push(payload: dict[str, Any] = Body(default={})):

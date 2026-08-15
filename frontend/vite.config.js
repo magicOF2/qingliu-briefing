@@ -23,7 +23,41 @@ export default defineConfig({
       },
       workbox: {
         cleanupOutdatedCaches: true,
-        globPatterns: ['**/*.{js,css,svg,webmanifest}']
+        globPatterns: ['**/*.{js,css,svg,webmanifest}'],
+        runtimeCaching: [
+          {
+            // 简报/文章/收藏等 GET 数据：网络优先，离线回退到缓存
+            urlPattern: ({ url }) => url.pathname.startsWith('/api/') && url.pathname !== '/api/pipeline/run',
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'qingliu-api',
+              networkTimeoutSeconds: 5,
+              expiration: {
+                maxEntries: 100,
+                maxAgeSeconds: 30 * 24 * 60 * 60 // 30 天
+              },
+              cacheableResponse: {
+                statuses: [0, 200]
+              }
+            }
+          },
+          {
+            // 文章正文：网络优先 + 缓存，离线可读已看过的正文
+            urlPattern: ({ url }) => url.pathname.includes('/content'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'qingliu-content',
+              networkTimeoutSeconds: 8,
+              expiration: {
+                maxEntries: 50,
+                maxAgeSeconds: 30 * 24 * 60 * 60
+              },
+              cacheableResponse: {
+                statuses: [0, 200]
+              }
+            }
+          }
+        ]
       }
     })
   ],
