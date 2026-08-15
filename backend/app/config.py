@@ -71,6 +71,9 @@ class PushSettings(BaseModel):
     email_from: str = ""
     email_to: str = ""
     email_use_tls: bool = True  # True=SSL(465), False=STARTTLS(587)
+    # 推送消息中的链接前缀（如 http://192.168.1.100:8765），
+    # 供手机端点击推送直达简报；留空则用相对路径（仅本机浏览器可用）
+    public_base_url: str = ""
     enabled: bool = False
 
 

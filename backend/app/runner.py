@@ -348,7 +348,7 @@ def _run_pipeline_impl(
         )
         stats["digests"] += 1
         if push and settings.push.enabled:
-            message = _digest_message(topic["name"], articles, digest_id)
+            message = _digest_message(topic["name"], articles, digest_id, settings)
             for channel_name in ("ntfy", "feishu", "email"):
                 channel = get_channel(channel_name)
                 if channel and _channel_configured(channel_name, settings):
@@ -409,12 +409,16 @@ def _record_pipeline_run(db: Database, stats: dict[str, Any]) -> None:
         logger.warning("记录管线运行失败: %s", exc)
 
 
-def _digest_message(topic_name: str, articles: list[dict[str, Any]], digest_id: int) -> PushMessage:
+def _digest_message(topic_name: str, articles: list[dict[str, Any]], digest_id: int, settings: AppSettings | None = None) -> PushMessage:
     top = articles[:5]
     body_lines = [f"{a['title']}（{a.get('score', 0):.2f}）" for a in top]
     if len(articles) > 5:
         body_lines.append(f"…等 {len(articles)} 篇")
     link = f"/digest/{digest_id}"
+    if settings:
+        base = (settings.push.public_base_url or "").rstrip("/")
+        if base:
+            link = f"{base}/digest/{digest_id}"
     return PushMessage(title=f"清流简报 · {topic_name}", body="\n".join(body_lines), link=link)
 
 

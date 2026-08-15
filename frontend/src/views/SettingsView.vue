@@ -312,6 +312,11 @@ onMounted(load)
           </label>
         </div>
       </div>
+      <div class="mt-3 border-t border-slate-100 pt-3">
+        <label class="text-sm text-slate-600">{{ t('public_base_url') }}
+          <input v-model="settings.push.public_base_url" placeholder="http://192.168.1.100:8765" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+        </label>
+      </div>
       <div class="flex gap-2">
         <button class="rounded-lg border border-brand-500 px-3 py-1.5 text-sm text-brand-600" @click="testPush('ntfy')">{{ t('test_ntfy') }}</button>
         <button class="rounded-lg border border-brand-500 px-3 py-1.5 text-sm text-brand-600" @click="testPush('feishu')">{{ t('test_feishu') }}</button>

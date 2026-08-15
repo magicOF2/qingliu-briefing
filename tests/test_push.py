@@ -45,7 +45,8 @@ def test_ntfy_encodes_chinese_title_and_link(monkeypatch):
     for value in captured["headers"].values():
         value.encode("ascii")
     assert captured["headers"]["Title"] == urllib.parse.quote("清流简报 · AI 前沿", safe="")
-    assert captured["headers"]["Click"] == urllib.parse.quote("/digest/5", safe="")
+    # 链接保留 URL 保留字符（/ 等），只编码非 ASCII
+    assert captured["headers"]["Click"] == "/digest/5"
     # body 保持 UTF-8 原文
     assert captured["body"] == "标题一\n标题二".encode()
 

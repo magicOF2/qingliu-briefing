@@ -57,3 +57,17 @@ def test_digest_input_limit_by_mode():
     settings.digest.display_mode = "article"
     settings.digest.max_articles_per_digest = 20
     assert _digest_input_limit(settings) == 20
+
+
+def test_digest_message_link_uses_public_base_url():
+    from backend.app.runner import _digest_message
+
+    settings = AppSettings()
+    # 未配置 base_url -> 相对路径
+    msg = _digest_message("AI 前沿", [{"title": "t", "score": 0.9}], 5, settings)
+    assert msg.link == "/digest/5"
+
+    # 配置 base_url -> 完整链接（手机可点击直达）
+    settings.push.public_base_url = "http://192.168.1.100:8765"
+    msg = _digest_message("AI 前沿", [{"title": "t", "score": 0.9}], 5, settings)
+    assert msg.link == "http://192.168.1.100:8765/digest/5"
