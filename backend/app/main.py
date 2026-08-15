@@ -803,10 +803,8 @@ def run() -> None:
     configure_logging()
     settings = store.settings
     host = "0.0.0.0" if settings.security.lan_mode else settings.host
+    # 端口被占时临时递增即可，不要写回配置，避免端口永久漂移
     port = find_free_port(host, settings.port)
-    if port != settings.port:
-        settings.port = port
-        store.save(settings)
     url = f"http://{'127.0.0.1' if host == '0.0.0.0' else host}:{port}"
     connect_host = "127.0.0.1" if host == "0.0.0.0" else host
     if settings.auto_open_browser:
@@ -815,14 +813,18 @@ def run() -> None:
             args=(url, connect_host, port),
             daemon=True,
         ).start()
-    uvicorn.run(
-        app,
-        host=host,
-        port=port,
-        log_level="info",
-        log_config=None,
-        access_log=False,
-    )
+    try:
+        uvicorn.run(
+            app,
+            host=host,
+            port=port,
+            log_level="info",
+            log_config=None,
+            access_log=False,
+        )
+    except KeyboardInterrupt:
+        # Windows 上 Ctrl+C 时 uvicorn 会抛 KeyboardInterrupt/CancelledError，这里优雅退出
+        logging.getLogger("qingliu").info("收到停止信号，清流简报已退出")
 
 
 app = create_app()
