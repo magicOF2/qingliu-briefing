@@ -34,15 +34,17 @@ class FeishuChannel(PushChannel):
         TOKEN_CACHE[key] = (token, time.time() + max(expires, 60))
         return token
 
-    def _open_id(self, token: str, settings: PushSettings) -> str:
+    def _lookup_user_id(self, token: str, settings: PushSettings) -> str:
+        """通过手机号或邮箱查询飞书 user_id（batch_get_id 接口）。"""
         if settings.feishu_recipient_type == "email":
             payload = {"emails": [settings.feishu_recipient]}
-            url = "https://open.feishu.cn/open-apis/contact/v3/users/batch_get_id"
         else:
-            payload = {"mobiles": [settings.feishu_recipient]}
-            url = "https://open.feishu.cn/open-apis/contact/v3/users/batch_get_id"
+            mobile = settings.feishu_recipient
+            if mobile and mobile.isdigit() and not mobile.startswith("+"):
+                mobile = f"+86{mobile}"
+            payload = {"mobiles": [mobile]}
         resp = httpx.post(
-            url,
+            "https://open.feishu.cn/open-apis/contact/v3/users/batch_get_id",
             headers={"Authorization": f"Bearer {token}"},
             json=payload,
             timeout=15,
@@ -50,7 +52,7 @@ class FeishuChannel(PushChannel):
         resp.raise_for_status()
         data = resp.json()
         if data.get("code") != 0:
-            raise RuntimeError(f"查询飞书 open_id 失败: {data}")
+            raise RuntimeError(f"查询飞书 user_id 失败: {data.get('msg') or data}")
         items = data.get("data", {}).get("user_list", [])
         if not items or not items[0].get("user_id"):
             raise RuntimeError("未找到匹配的飞书用户，请检查手机号/邮箱")
@@ -60,12 +62,12 @@ class FeishuChannel(PushChannel):
         if not settings.feishu_app_id or not settings.feishu_app_secret or not settings.feishu_recipient:
             raise ValueError("飞书推送配置不完整")
         token = self._token(settings)
-        open_id = self._open_id(token, settings)
+        user_id = self._lookup_user_id(token, settings)
         text = f"{message.title}\n\n{message.body}"
         if message.link:
             text += f"\n\n{message.link}"
         payload = {
-            "receive_id": open_id,
+            "receive_id": user_id,
             "msg_type": "text",
             "content": json_dumps_compact({"text": text}),
         }
@@ -73,7 +75,7 @@ class FeishuChannel(PushChannel):
         for _attempt in range(3):
             try:
                 resp = httpx.post(
-                    "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=open_id",
+                    "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=user_id",
                     headers={"Authorization": f"Bearer {token}"},
                     json=payload,
                     timeout=15,
