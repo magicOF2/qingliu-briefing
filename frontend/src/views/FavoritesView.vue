@@ -89,11 +89,18 @@ onMounted(load)
           <button class="mt-2 text-xs text-brand-600 hover:underline" @click="toggleStory(story.story_id)">
             {{ expandedStories[story.story_id] ? t('hide_sources') : t('view_sources') }}
           </button>
-          <div v-if="expandedStories[story.story_id]" class="mt-2 space-y-1 border-t border-slate-100 pt-2">
-            <p v-for="source in story.source_names" :key="source" class="text-xs text-slate-400">{{ source }}</p>
+          <div v-if="expandedStories[story.story_id]" class="mt-2 space-y-2 border-t border-slate-100 pt-2">
+            <div v-for="article in story.articles" :key="article.id" class="text-sm">
+              <a :href="article.url" target="_blank" rel="noreferrer" class="font-medium text-slate-800 hover:text-brand-600">
+                {{ article.title }}
+              </a>
+              <div class="mt-0.5 text-xs text-slate-500">
+                {{ article.source_name }} · {{ article.published_at?.slice(0, 10) }}
+              </div>
+            </div>
             <router-link
               :to="`/digest/${story.digest_id}`"
-              class="inline-block text-xs text-brand-600 hover:underline"
+              class="inline-block pt-1 text-xs text-brand-600 hover:underline"
             >
               {{ t('view_digest') }}
             </router-link>

@@ -528,6 +528,33 @@ def create_app() -> FastAPI:
             story = next((item for item in clusters if int(item.get("story_id", -1)) == story_id), None)
             if not story:
                 continue
+            article_ids = [int(item) for item in (story.get("article_ids") or [])]
+            story_articles = []
+            if article_ids:
+                placeholders = ",".join("?" for _ in article_ids)
+                rows = db.query(
+                    f"SELECT a.id, a.title, a.url, a.published_at, a.summary, a.takeaway, "
+                    f"COALESCE(s.name, '未知') AS source_name "
+                    f"FROM articles a LEFT JOIN sources s ON a.source_id=s.id "
+                    f"WHERE a.id IN ({placeholders})",
+                    article_ids,
+                )
+                by_id = {int(r["id"]): r for r in rows}
+                for aid in article_ids:
+                    detail = by_id.get(aid)
+                    if not detail:
+                        continue
+                    story_articles.append(
+                        {
+                            "id": int(detail["id"]),
+                            "title": detail.get("title") or "",
+                            "url": detail.get("url") or "",
+                            "source_name": detail.get("source_name") or "",
+                            "published_at": detail.get("published_at") or "",
+                            "summary": detail.get("summary") or "",
+                            "takeaway": detail.get("takeaway") or "",
+                        }
+                    )
             stories.append(
                 {
                     "favorite_id": int(row["favorite_id"]),
@@ -538,7 +565,8 @@ def create_app() -> FastAPI:
                     "story_id": story_id,
                     "story_title": story.get("story_title") or "",
                     "summary": story.get("summary") or "",
-                    "article_ids": [int(item) for item in (story.get("article_ids") or [])],
+                    "article_ids": article_ids,
+                    "articles": story_articles,
                     "source_count": int(story.get("source_count") or 0),
                     "source_names": list(story.get("source_names") or []),
                 }

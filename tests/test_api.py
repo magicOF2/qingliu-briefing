@@ -267,6 +267,12 @@ def test_favorites_endpoints(tmp_path, monkeypatch):
 def test_story_favorites_endpoints(tmp_path, monkeypatch):
     app, database = _make_app(tmp_path, monkeypatch)
     now = "2026-08-15 00:00:00"
+    # 插入话题引用的文章
+    article_1 = database.execute(
+        "INSERT INTO articles(url,url_hash,title,summary,content_snippet,content_hash,collected_at,status,published_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        ("https://x.com/story-a", "hash-a", "谷歌新模型报道", "摘要", "正文", "", now, "selected", now),
+    )
     digest_id = database.execute(
         "INSERT INTO digests(date,topic_id,title,content_md,overview,deep_summaries,story_clusters,article_ids,created_at,status) "
         "VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -277,9 +283,9 @@ def test_story_favorites_endpoints(tmp_path, monkeypatch):
             "内容",
             "速览",
             "{}",
-            '[{"story_id":0,"story_title":"谷歌发布新模型","summary":"详细概括","article_ids":[1],"source_names":["源A"],"source_count":1},'
+            f'[{{"story_id":0,"story_title":"谷歌发布新模型","summary":"详细概括","article_ids":[{article_1}],"source_names":["源A"],"source_count":1}},'
             '{"story_id":1,"story_title":"OpenAI 新动作","summary":"概括二","article_ids":[2],"source_names":["源B"],"source_count":1}]',
-            "[1,2]",
+            f"[{article_1},2]",
             now,
             "published",
         ),
@@ -297,6 +303,13 @@ def test_story_favorites_endpoints(tmp_path, monkeypatch):
         assert data["stories"][0]["story_title"] == "谷歌发布新模型"
         assert data["stories"][0]["digest_id"] == digest_id
         assert data["stories"][0]["summary"] == "详细概括"
+        # 附带文章详情（标题、来源、URL、时间）
+        assert len(data["stories"][0]["articles"]) == 1
+        story_article = data["stories"][0]["articles"][0]
+        assert story_article["title"] == "谷歌新模型报道"
+        assert story_article["url"] == "https://x.com/story-a"
+        assert story_article["source_name"] == "未知"
+        assert story_article["published_at"]
         # 取消收藏
         client.put("/api/favorites", json={"item_type": "story", "item_id": story_key, "favorite": False})
         data = client.get("/api/favorites").json()
