@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import re
+import threading
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,20 +17,29 @@ from .models import PerTopicScore
 
 logger = logging.getLogger("qingliu.scorer")
 
+# LLMCache / LLMUsageTracker 都以 JSON 文件为存储，管线与翻译任务可能在
+# 不同线程同时读写，进程内共享一把锁避免读-改-写互相覆盖。
+_json_store_lock = threading.Lock()
+
 
 class LLMUsageTracker:
     def __init__(self, data_dir: Path | None = None):
         self.path = (data_dir or get_data_dir()) / "llm_usage.json"
 
     def _read(self) -> dict[str, Any]:
-        if self.path.exists():
-            try:
-                return json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        return {}
+        with _json_store_lock:
+            if self.path.exists():
+                try:
+                    return json.loads(self.path.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            return {}
 
     def _write(self, data: dict[str, Any]) -> None:
+        with _json_store_lock:
+            self._write_locked(data)
+
+    def _write_locked(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -47,12 +57,18 @@ class LLMUsageTracker:
 
     def increment(self, limit: int) -> None:
         today = date.today().isoformat()
-        data = self._read()
-        if data.get("date") != today:
-            data = {"date": today, "count": 0}
-        data["count"] = int(data.get("count", 0)) + 1
-        data["limit"] = limit
-        self._write(data)
+        with _json_store_lock:
+            data = {}
+            if self.path.exists():
+                try:
+                    data = json.loads(self.path.read_text(encoding="utf-8"))
+                except Exception:
+                    data = {}
+            if data.get("date") != today:
+                data = {"date": today, "count": 0}
+            data["count"] = int(data.get("count", 0)) + 1
+            data["limit"] = limit
+            self._write_locked(data)
 
 
 class LLMCache:
@@ -60,16 +76,18 @@ class LLMCache:
         self.path = (data_dir or get_data_dir()) / "llm_cache.json"
 
     def _read(self) -> dict[str, Any]:
-        if self.path.exists():
-            try:
-                return json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
-        return {}
+        with _json_store_lock:
+            if self.path.exists():
+                try:
+                    return json.loads(self.path.read_text(encoding="utf-8"))
+                except Exception:
+                    pass
+            return {}
 
     def _write(self, data: dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        with _json_store_lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     @staticmethod
     def _key(model: str, payload: dict[str, Any]) -> str:
@@ -89,15 +107,17 @@ class LLMCache:
         return str(entry["response"]) if entry else None
 
     def set(self, model: str, payload: dict[str, Any], response: str) -> None:
-        data = self._read()
-        data[self._key(model, payload)] = {
-            "model": model,
-            "response": response,
-            "created_at": date.today().isoformat(),
-        }
-        if len(data) > 5000:
-            data = dict(list(data.items())[-4000:])
-        self._write(data)
+        with _json_store_lock:
+            data = self._read()
+            data[self._key(model, payload)] = {
+                "model": model,
+                "response": response,
+                "created_at": date.today().isoformat(),
+            }
+            if len(data) > 5000:
+                data = dict(list(data.items())[-4000:])
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def parse_llm_json(content: str) -> list[dict[str, Any]]:
@@ -544,10 +564,6 @@ class LLMScorer:
             return base_url
         if base_url.endswith("/v1"):
             return base_url + "/chat/completions"
-        if base_url.endswith("/v1/chat/completions"):
-            return base_url
-        if base_url.endswith("/chat/completions"):
-            return base_url
         return base_url + "/v1/chat/completions"
 
 

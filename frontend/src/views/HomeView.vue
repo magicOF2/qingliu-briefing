@@ -495,7 +495,7 @@ watch(() => route.params.id, async (id) => {
               @click="toggleArticleFavorite(article)"
             >
               <span>{{ article.favorite ? '★' : '☆' }}</span>
-              <span>{{ article.favorite ? t('favorite') : t('favorite') }}</span>
+              <span>{{ t('favorite') }}</span>
             </button>
             <button
               class="rounded-md border px-2 py-1 text-xs"

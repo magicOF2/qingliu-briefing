@@ -384,3 +384,49 @@ def test_article_search_and_filters(tmp_path, monkeypatch):
         rows = client.get("/api/articles?favorite=true&sort=score").json()
         assert rows[0]["id"] == second
     database.close()
+
+
+def test_source_create_validation(tmp_path, monkeypatch):
+    """源创建/编辑必须有输入校验：缺名称/缺 URL/非法 URL 返回 400 而非 500。"""
+    app, database = _make_app(tmp_path, monkeypatch)
+    with TestClient(app) as client:
+        # 缺 name / 缺 url：应 400
+        assert client.post("/api/sources", json={"url": "https://example.com/feed"}).status_code == 400
+        assert client.post("/api/sources", json={"name": "示例"}).status_code == 400
+        # 非法 URL 协议：应 400
+        response = client.post("/api/sources", json={"name": "示例", "url": "ftp://example.com/feed"})
+        assert response.status_code == 400
+        # 合法创建
+        response = client.post("/api/sources", json={"name": "示例源", "url": "https://example.com/feed"})
+        assert response.status_code == 200
+        source_id = response.json()["id"]
+        # 重复 URL：应 400 且带提示
+        response = client.post("/api/sources", json={"name": "另一个", "url": "https://example.com/feed"})
+        assert response.status_code == 400
+        assert "已存在" in response.json()["detail"]
+        # 编辑时同样校验
+        response = client.put(f"/api/sources/{source_id}", json={"name": "", "url": "https://example.com/feed"})
+        assert response.status_code == 400
+        response = client.put(f"/api/sources/{source_id}", json={"name": "新名字"})
+        assert response.status_code == 200
+        assert response.json()["name"] == "新名字"
+    database.close()
+
+
+def test_digest_export_filename_encoding(tmp_path, monkeypatch):
+    """中文标题导出时 Content-Disposition 必须含 RFC 5987 filename* 编码。"""
+    from urllib.parse import unquote
+
+    app, database = _make_app(tmp_path, monkeypatch)
+    digest_id = database.execute(
+        "INSERT INTO digests(date,topic_id,title,content_md,created_at) VALUES (?,?,?,?,?)",
+        ("2026-08-23", None, "AI 前沿 · 今日简报", "# 内容", "2026-08-23 08:00:00"),
+    )
+    with TestClient(app) as client:
+        response = client.get(f"/api/digests/{digest_id}/export")
+        assert response.status_code == 200
+        disposition = response.headers["content-disposition"]
+        assert "filename*=" in disposition and "UTF-8''" in disposition
+        encoded = disposition.split("filename*=UTF-8''")[1].removesuffix(".md")
+        assert unquote(encoded) == "AI 前沿 · 今日简报"
+    database.close()

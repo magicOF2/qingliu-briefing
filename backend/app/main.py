@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 import socket
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
@@ -90,7 +92,8 @@ def create_app() -> FastAPI:
             if settings.security.lan_mode:
                 auth = request.headers.get("Authorization", "")
                 expected = f"Bearer {settings.security.access_token}"
-                if auth != expected:
+                # 常量时间比较，避免令牌逐字节时序侧信道
+                if not secrets.compare_digest(auth, expected):
                     return JSONResponse({"detail": "未授权：缺少或错误的访问令牌"}, status_code=401)
         return await call_next(request)
 
@@ -234,20 +237,28 @@ def create_app() -> FastAPI:
 
     @app.post("/api/sources")
     def sources_create(payload: dict[str, Any] = Body(...), db: Database = Depends(get_db)):
+        name, url, error = _validate_source_payload(payload)
+        if error:
+            raise HTTPException(400, error)
         now = time.strftime("%Y-%m-%d %H:%M:%S")
-        source_id = db.execute(
-            "INSERT INTO sources(name,url,category,enabled,weight,rsshub_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-            (
-                str(payload["name"]).strip(),
-                str(payload["url"]).strip(),
-                str(payload.get("category") or "").strip(),
-                int(bool(payload.get("enabled", True))),
-                int(payload.get("weight", 1)),
-                str(payload.get("rsshub_url") or "").strip(),
-                now,
-                now,
-            ),
-        )
+        try:
+            source_id = db.execute(
+                "INSERT INTO sources(name,url,category,enabled,weight,rsshub_url,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                (
+                    name,
+                    url,
+                    str(payload.get("category") or "").strip(),
+                    int(bool(payload.get("enabled", True))),
+                    int(payload.get("weight", 1)),
+                    str(payload.get("rsshub_url") or "").strip(),
+                    now,
+                    now,
+                ),
+            )
+        except Exception as exc:
+            if "UNIQUE" in str(exc):
+                raise HTTPException(400, "该源 URL 已存在") from exc
+            raise
         return db.query_one("SELECT * FROM sources WHERE id=?", (source_id,))
 
     @app.put("/api/sources/{source_id}")
@@ -256,20 +267,28 @@ def create_app() -> FastAPI:
         if not current:
             raise HTTPException(404, "源不存在")
         merged = {**current, **payload}
+        name, url, error = _validate_source_payload(merged)
+        if error:
+            raise HTTPException(400, error)
         now = time.strftime("%Y-%m-%d %H:%M:%S")
-        db.execute(
-            "UPDATE sources SET name=?, url=?, category=?, enabled=?, weight=?, rsshub_url=?, updated_at=? WHERE id=?",
-            (
-                str(merged["name"]).strip(),
-                str(merged["url"]).strip(),
-                str(merged.get("category") or "").strip(),
-                int(bool(merged.get("enabled", True))),
-                int(merged.get("weight", 1)),
-                str(merged.get("rsshub_url") or "").strip(),
-                now,
-                source_id,
-            ),
-        )
+        try:
+            db.execute(
+                "UPDATE sources SET name=?, url=?, category=?, enabled=?, weight=?, rsshub_url=?, updated_at=? WHERE id=?",
+                (
+                    name,
+                    url,
+                    str(merged.get("category") or "").strip(),
+                    int(bool(merged.get("enabled", True))),
+                    int(merged.get("weight", 1)),
+                    str(merged.get("rsshub_url") or "").strip(),
+                    now,
+                    source_id,
+                ),
+            )
+        except Exception as exc:
+            if "UNIQUE" in str(exc):
+                raise HTTPException(400, "该源 URL 已存在") from exc
+            raise
         return db.query_one("SELECT * FROM sources WHERE id=?", (source_id,))
 
     @app.delete("/api/sources/{source_id}")
@@ -332,8 +351,6 @@ def create_app() -> FastAPI:
     @app.post("/api/settings/reset-token")
     def reset_token():
         settings = store.settings
-        import secrets
-
         settings.security.access_token = secrets.token_urlsafe(32)
         store.save(settings)
         return {"access_token": settings.security.access_token}
@@ -451,10 +468,21 @@ def create_app() -> FastAPI:
 
     @app.get("/api/digests/{digest_id}/export")
     def digest_export(digest_id: int, db: Database = Depends(get_db)):
+        from urllib.parse import quote
+
         row = db.query_one("SELECT content_md, title FROM digests WHERE id=?", (digest_id,))
         if not row:
             raise HTTPException(404, "简报不存在")
-        return PlainTextResponse(row["content_md"], headers={"Content-Disposition": f'attachment; filename="{row["title"]}.md"'})
+        # RFC 5987：文件名含中文/特殊字符时需同时提供 ASCII 回退与 filename*
+        ascii_name = row["title"].encode("ascii", "ignore").decode().strip() or "digest"
+        ascii_name = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in ascii_name)[:80]
+        encoded_name = quote(row["title"])
+        headers = {
+            "Content-Disposition": (
+                f"attachment; filename=\"{ascii_name}.md\"; filename*=UTF-8''{encoded_name}.md"
+            )
+        }
+        return PlainTextResponse(row["content_md"], headers=headers)
 
     @app.post("/api/digests/translate-stories")
     def translate_stories(payload: dict[str, Any] = Body(default={}), db: Database = Depends(get_db)):
@@ -846,6 +874,22 @@ def mask_secret(value: str) -> str:
     if len(value) <= 8:
         return "*" * len(value)
     return value[:4] + "*" * max(0, len(value) - 8) + value[-4:]
+
+
+def _validate_source_payload(payload: dict[str, Any]) -> tuple[str, str, str | None]:
+    """校验源表单，返回 (name, url, error)。name/url 必填且 URL 必须是 http(s)。"""
+    name = str(payload.get("name") or "").strip()
+    url = str(payload.get("url") or "").strip()
+    if not name:
+        return "", "", "源名称不能为空"
+    if len(name) > 200:
+        return "", "", "源名称过长（最多 200 字符）"
+    if not url:
+        return "", "", "源 URL 不能为空"
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return "", "", "源 URL 必须是以 http:// 或 https:// 开头的有效地址"
+    return name, url, None
 
 def is_masked(value: Any) -> bool:
     return isinstance(value, str) and "*" in value

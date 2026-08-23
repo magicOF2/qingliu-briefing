@@ -132,7 +132,7 @@ def _validate_feed(url: str, rsshub_url: str = "", timeout: float = 15.0) -> boo
         validate_public_url(raw_url)
     except ValueError:
         return False
-    headers = {"User-Agent": "QingliuBrief/1.0 (+https://github.com/yourname/qingliu)"}
+    headers = {"User-Agent": "QingliuBrief/0.3 (+https://github.com/magicOF2/qingliu-briefing)"}
     try:
         with httpx.Client(timeout=timeout, follow_redirects=True, headers=headers) as client:
             resp = client.get(raw_url)

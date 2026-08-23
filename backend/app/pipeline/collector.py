@@ -160,7 +160,7 @@ class Collector:
         validate_public_url(url)
         domain = urllib.parse.urlparse(url).netloc or "unknown"
         self.rate_limiter.wait(domain)
-        headers = {"User-Agent": "QingliuBrief/1.0 (+https://github.com/yourname/qingliu)"}
+        headers = {"User-Agent": "QingliuBrief/0.3 (+https://github.com/magicOF2/qingliu-briefing)"}
         if source.get("etag"):
             headers["If-None-Match"] = str(source["etag"])
         if source.get("last_modified"):
