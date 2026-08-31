@@ -38,3 +38,4 @@ ignore = ["E501", "B008"]  # E501: line length handled by formatter; B008: FastA
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
