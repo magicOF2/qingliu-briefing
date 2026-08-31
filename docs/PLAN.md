@@ -13,7 +13,7 @@
 - 产品工作名「清流简报」（仓库暂用 `qingliu`，正式发布前可改名）。
 
 **开发环境约定**：
-- **项目根目录（已确认存在且为空）**：`C:\mylaptopdata\mydatabase\50-Projects-Windows\_03_codeAndWorkspace\_031_workspace\qingliu`，git 仓库与全部源码都在此目录下创建。
+- **项目根目录（已确认存在且为空）**：`C:\mylaptopdata\mydatabase\30-Projects\Workspaces\qingliu`，git 仓库与全部源码都在此目录下创建。
 - **主开发环境 = Windows 原生（PowerShell）**：本机已具备 Python 3.12.7 / Node 24 / Git 2.53；PyInstaller 无法交叉编译，Windows exe 必须在 Windows 上构建，开发与打包环境保持一致。
 - **WSL2 = 辅助环境**：仅用于 Docker/Linux 侧验证（Docker 本机未装，后续可装 Docker Desktop 以 WSL2 为后端，或直接在 WSL 内装 Docker Engine）。
 - `.venv` 与 `node_modules` 不跨环境共享，WSL 内使用须重建；两端用 git 同步；仓库含 `.gitattributes` 统一行尾。
